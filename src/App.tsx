@@ -9,6 +9,7 @@ import { DrishtiMatrixCard } from './components/DrishtiMatrixCard';
 import { GocharPanel } from './components/GocharPanel';
 import { HeaderPWAControls } from './components/PWAControls';
 import { PlanetaryTable } from './components/PlanetaryTable';
+import { SavedChartsDrawer } from './components/SavedChartsDrawer';
 import { VarshaphalaPanel } from './components/VarshaphalaPanel';
 import { ChartStyle, VedicChartSvg } from './components/VedicChartSvg';
 import { computeAdvancedKundalee } from './engine/advancedKundalee';
@@ -40,12 +41,13 @@ import {
   computeVargaChart,
 } from './engine/vargas';
 import {
+  ChartCategoryTag,
   SavedChartRecord,
-  loadEngineConfig,
   loadSavedCharts,
+  mergeImportedCharts,
   saveChartsToStorage,
-  saveEngineConfig,
-} from './utils/storage';
+} from './utils/chartStorage';
+import { loadEngineConfig, saveEngineConfig } from './utils/storage';
 
 const SECONDARY_VARGA_DEFS = VARGA_DEFINITIONS.filter(
   (v) => !PRIMARY_VARGA_IDS.includes(v.id)
@@ -98,6 +100,7 @@ export default function App() {
   const [dashaVarga, setDashaVarga] = useState<VargaId>('D1');
   const [hoveredPlanet, setHoveredPlanet] = useState<PlanetId | null>(null);
   const [isBijaModalOpen, setIsBijaModalOpen] = useState<boolean>(false);
+  const [isSavedChartsOpen, setIsSavedChartsOpen] = useState<boolean>(false);
   const [isVargaMenuOpen, setIsVargaMenuOpen] = useState<boolean>(false);
   const [showBhavaCusps, setShowBhavaCusps] = useState<boolean>(false);
   const vargaMenuRef = useRef<HTMLDivElement>(null);
@@ -210,29 +213,56 @@ export default function App() {
     }
   };
 
-  const handleSaveChart = () => {
-    const cleanName = birth.name.trim() || `Chart ${birth.date}`;
+  const handleSaveChart = (options?: {
+    name?: string;
+    category?: ChartCategoryTag;
+    notes?: string;
+    saveAsNew?: boolean;
+  }) => {
+    const cleanName =
+      (options?.name ?? birth.name).trim() || `Chart ${birth.date}`;
     const updatedBirth = { ...birth, name: cleanName };
     setBirth(updatedBirth);
 
-    const existingIdx = savedCharts.findIndex(
-      (c) =>
-        c.id === activeChartId &&
-        c.birth.name.toLowerCase() === cleanName.toLowerCase()
-    );
+    const nowIso = new Date().toISOString();
+    const existingIdx = options?.saveAsNew
+      ? -1
+      : savedCharts.findIndex(
+          (c) =>
+            c.id === activeChartId &&
+            (options !== undefined ||
+              c.birth.name.toLowerCase() === cleanName.toLowerCase())
+        );
 
     let nextCharts: SavedChartRecord[];
     let nextId: string;
 
     if (existingIdx >= 0) {
-      nextId = savedCharts[existingIdx].id;
+      const prev = savedCharts[existingIdx];
+      nextId = prev.id;
       nextCharts = savedCharts.map((c, i) =>
-        i === existingIdx ? { ...c, birth: updatedBirth } : c
+        i === existingIdx
+          ? {
+              ...c,
+              updatedAt: nowIso,
+              category:
+                options !== undefined ? options.category : prev.category,
+              notes: options !== undefined ? options.notes : prev.notes,
+              birth: updatedBirth,
+            }
+          : c
       );
     } else {
       nextId = `chart-${Date.now()}`;
       nextCharts = [
-        { id: nextId, createdAt: new Date().toISOString(), birth: updatedBirth },
+        {
+          id: nextId,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+          category: options?.category,
+          notes: options?.notes,
+          birth: updatedBirth,
+        },
         ...savedCharts,
       ];
     }
@@ -257,15 +287,7 @@ export default function App() {
   };
 
   const handleImportCharts = (imported: SavedChartRecord[]) => {
-    const existingIds = new Set(savedCharts.map((c) => c.id));
-    const merged = [
-      ...imported.map((item) =>
-        existingIds.has(item.id)
-          ? { ...item, id: `${item.id}-${Math.random().toString(36).slice(2, 6)}` }
-          : item
-      ),
-      ...savedCharts,
-    ];
+    const merged = mergeImportedCharts(savedCharts, imported);
     setSavedCharts(merged);
     saveChartsToStorage(merged);
     if (imported[0]) {
@@ -320,17 +342,25 @@ export default function App() {
                 </button>
               );
             })}
-            <a
-              href="#saved-charts"
-              className="hover:text-[#F2ECE0] transition-colors whitespace-nowrap shrink-0"
+            <button
+              type="button"
+              onClick={() => setIsSavedChartsOpen(true)}
+              className="py-1 text-[#9DA6B5] hover:text-[#F2ECE0] border-b-2 border-transparent transition-colors whitespace-nowrap shrink-0"
             >
               Saved Charts
-            </a>
+            </button>
           </nav>
 
           {/* Zone 3: PWA Install / Offline Status & Primary Inspector Action */}
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-2.5 shrink-0">
             <HeaderPWAControls />
+            <button
+              type="button"
+              onClick={() => setIsSavedChartsOpen(true)}
+              className="lg:hidden px-3 py-1.5 text-xs font-medium text-[#EAE4D7] bg-[#171E2B] border border-[#2C374A] rounded-md hover:border-[#D4A853]/60 transition-colors whitespace-nowrap shrink-0"
+            >
+              Saved Charts
+            </button>
             <button
               type="button"
               onClick={() => setIsBijaModalOpen(true)}
@@ -352,10 +382,11 @@ export default function App() {
           onSelectPreset={handleSelectPreset}
           onToggleBhujantara={handleToggleBhujantara}
           onOpenBijaInspector={() => setIsBijaModalOpen(true)}
+          onOpenSavedCharts={() => setIsSavedChartsOpen(true)}
           chart={chart}
           savedCharts={savedCharts}
           activeChartId={activeChartId}
-          onSaveChart={handleSaveChart}
+          onSaveChart={() => handleSaveChart()}
           onLoadChart={handleLoadChart}
           onDeleteChart={handleDeleteChart}
           onImportCharts={handleImportCharts}
@@ -952,13 +983,26 @@ export default function App() {
       <footer className="border-t border-[#18202D] mt-10">
         <div className="max-w-[1440px] mx-auto px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3 text-xs text-[#6B778B]">
           <span>
-            Kundalee Next v0.5a · Offline-First Surya Siddhanta Engine · 100% Client-Side
+            Kundalee Next v0.6 · Offline-First Surya Siddhanta Engine · 100% Client-Side
           </span>
           <span className="font-mono tabular-nums">
             Epoch: Kaliyuga (18 Feb 3102 BCE · 75°46&apos;E Lanka Meridian)
           </span>
         </div>
       </footer>
+
+      {/* Saved Charts Manager Drawer */}
+      <SavedChartsDrawer
+        isOpen={isSavedChartsOpen}
+        onClose={() => setIsSavedChartsOpen(false)}
+        birth={birth}
+        savedCharts={savedCharts}
+        activeChartId={activeChartId}
+        onSaveChart={handleSaveChart}
+        onLoadChart={handleLoadChart}
+        onDeleteChart={handleDeleteChart}
+        onImportCharts={handleImportCharts}
+      />
 
       {/* Advanced Constants & Bija Inspector Modal */}
       <BijaInspectorModal

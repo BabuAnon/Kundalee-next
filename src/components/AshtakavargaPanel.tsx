@@ -231,11 +231,11 @@ export const AshtakavargaPanel: React.FC<AshtakavargaPanelProps> = ({
         </div>
 
         {/* 7x12 BAV + SAV Table */}
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto overscroll-x-contain">
           <table className="w-full text-center border-collapse">
             <thead>
               <tr className="bg-[#0D1118] border-b border-[#1F2735] text-[11px] font-medium text-[#7F8B9E]">
-                <th className="py-2.5 pl-5 pr-3 text-left whitespace-nowrap">
+                <th className="py-2.5 pl-4 sm:pl-5 pr-3 text-left whitespace-nowrap sticky left-0 z-10 bg-[#0D1118] border-r border-[#1C2432]">
                   Graha (BAV)
                 </th>
                 {columns.map((col) => {
@@ -270,11 +270,17 @@ export const AshtakavargaPanel: React.FC<AshtakavargaPanelProps> = ({
                     key={planetId}
                     onMouseEnter={() => onHoverPlanet(planetId)}
                     onMouseLeave={() => onHoverPlanet(null)}
-                    className={`transition-colors ${
+                    className={`transition-colors group ${
                       isHovered ? 'bg-[#D4A853]/[0.10]' : 'hover:bg-[#171E2B]/80'
                     }`}
                   >
-                    <td className="py-2.5 pl-5 pr-3 text-left font-sans whitespace-nowrap">
+                    <td
+                      className={`py-2.5 pl-4 sm:pl-5 pr-3 text-left font-sans whitespace-nowrap sticky left-0 z-10 border-r border-[#1C2432] transition-colors ${
+                        isHovered
+                          ? 'bg-[#21201C]'
+                          : 'bg-[#11161F] group-hover:bg-[#171E2B]'
+                      }`}
+                    >
                       <span className="font-mono font-semibold text-[#D4A853] mr-2 inline-block w-5">
                         {PLANET_META[planetId].abbr}
                       </span>
@@ -308,7 +314,7 @@ export const AshtakavargaPanel: React.FC<AshtakavargaPanelProps> = ({
 
               {/* Sarvashtakavarga (SAV) Summary Row */}
               <tr className="bg-[#0D1118] border-t-2 border-[#2A3548] text-[13px]">
-                <td className="py-3 pl-5 pr-3 text-left font-sans whitespace-nowrap">
+                <td className="py-3 pl-4 sm:pl-5 pr-3 text-left font-sans whitespace-nowrap sticky left-0 z-10 bg-[#0D1118] border-r border-[#1C2432]">
                   <span className="font-semibold text-[#F5EFE3]">
                     Sarvashtakavarga (SAV)
                   </span>

@@ -1,5 +1,6 @@
-import React, { useEffect } from 'react';
-import { RotateCcw, X } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { CheckCircle2, Play, RotateCcw, X, XCircle } from 'lucide-react';
+import { computeAshtakavarga } from '../engine/ashtakavarga';
 import {
   BhaganaBijaConfig,
   CLASSICAL_BHAGANAS,
@@ -7,6 +8,7 @@ import {
   ChartCalculationResult,
   MAHAYUGA_CIVIL_DAYS,
   SuryaSiddhantaConfig,
+  calculateBirthChart,
   createPresetConfig,
   estimateBijaArcminShift,
   formatDMS,
@@ -18,6 +20,152 @@ interface BijaInspectorModalProps {
   config: SuryaSiddhantaConfig;
   onChangeConfig: (next: SuryaSiddhantaConfig) => void;
   chart: ChartCalculationResult;
+}
+
+interface SelfTestCheck {
+  id: string;
+  label: string;
+  actual: string;
+  expected: string;
+  delta: string;
+  passed: boolean;
+}
+
+interface SelfTestSuiteResult {
+  evaluatedLabel: string;
+  ranAt: string;
+  passedCount: number;
+  totalCount: number;
+  cases: Array<{
+    id: string;
+    title: string;
+    subtitle: string;
+    checks: SelfTestCheck[];
+  }>;
+}
+
+function angularDeltaDeg(a: number, b: number): number {
+  const diff = Math.abs(a - b) % 360;
+  return diff > 180 ? 360 - diff : diff;
+}
+
+function runGoldenRegressionSuite(
+  activeConfig: SuryaSiddhantaConfig
+): SelfTestSuiteResult {
+  const testConfig =
+    activeConfig.preset === 'vinayjha'
+      ? activeConfig
+      : createPresetConfig('vinayjha');
+  const evaluatedLabel =
+    activeConfig.preset === 'vinayjha'
+      ? 'Active Vinay Jha config'
+      : 'Default Vinay Jha preset';
+
+  const chartA = calculateBirthChart(
+    {
+      name: 'Golden Benchmark A',
+      date: '1918-11-29',
+      time: '15:55:00',
+      utcOffset: 5.5,
+      latitude: 25.6,
+      longitude: 85.2,
+      locationName: 'Patna, Bihar, India',
+    },
+    testConfig
+  );
+  const avA = computeAshtakavarga(chartA);
+
+  const chartB = calculateBirthChart(
+    {
+      name: 'Golden Benchmark B',
+      date: '1986-01-21',
+      time: '23:30:00',
+      utcOffset: 5.5,
+      latitude: 25.6,
+      longitude: 85.2,
+      locationName: 'Patna, Bihar, India',
+    },
+    testConfig
+  );
+  const avB = computeAshtakavarga(chartB);
+
+  const checkAngle = (
+    id: string,
+    label: string,
+    actualDeg: number,
+    expectedDeg: number,
+    tolDeg: number
+  ): SelfTestCheck => {
+    const delta = angularDeltaDeg(actualDeg, expectedDeg);
+    return {
+      id,
+      label,
+      actual: `${actualDeg.toFixed(4)}°`,
+      expected: `${expectedDeg.toFixed(3)}° (±${tolDeg}°)`,
+      delta: `Δ ${delta.toFixed(4)}° (${(delta * 3600).toFixed(1)}")`,
+      passed: delta <= tolDeg,
+    };
+  };
+
+  const marsA = chartA.planets.find((p) => p.id === 'Mars')!.longitude;
+  const satA = chartA.planets.find((p) => p.id === 'Saturn')!.longitude;
+  const rahuA = chartA.planets.find((p) => p.id === 'Rahu')!.longitude;
+
+  const marsB = chartB.planets.find((p) => p.id === 'Mars')!.longitude;
+  const satB = chartB.planets.find((p) => p.id === 'Saturn')!.longitude;
+
+  const cases = [
+    {
+      id: 'golden-1918',
+      title: '(a) 1918-11-29 · 15:55:00 UTC+5.5',
+      subtitle: 'Patna (25.6°N, 85.2°E)',
+      checks: [
+        checkAngle('a-mars', 'Mars', marsA, 260.964, 0.05),
+        checkAngle('a-saturn', 'Saturn', satA, 127.704, 0.05),
+        checkAngle('a-rahu', 'Rahu', rahuA, 232.852, 0.02),
+        {
+          id: 'a-sav',
+          label: 'SAV Total',
+          actual: String(avA.raw.savTotal),
+          expected: '337',
+          delta: avA.raw.savTotal === 337 ? 'Exact' : `Δ ${avA.raw.savTotal - 337}`,
+          passed: avA.raw.savTotal === 337,
+        },
+      ],
+    },
+    {
+      id: 'golden-1986',
+      title: '(b) 1986-01-21 · 23:30:00 UTC+5.5',
+      subtitle: 'Patna (25.6°N, 85.2°E)',
+      checks: [
+        checkAngle('b-mars', 'Mars', marsB, 209.2, 0.05),
+        checkAngle('b-saturn', 'Saturn', satB, 221.881, 0.05),
+        {
+          id: 'b-sav',
+          label: 'SAV Total',
+          actual: String(avB.raw.savTotal),
+          expected: '337',
+          delta: avB.raw.savTotal === 337 ? 'Exact' : `Δ ${avB.raw.savTotal - 337}`,
+          passed: avB.raw.savTotal === 337,
+        },
+      ],
+    },
+  ];
+
+  const allChecks = cases.flatMap((c) => c.checks);
+  const passedCount = allChecks.filter((c) => c.passed).length;
+
+  return {
+    evaluatedLabel,
+    ranAt: new Date().toLocaleTimeString([], {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    }),
+    passedCount,
+    totalCount: allChecks.length,
+    cases,
+  };
 }
 
 const BHAGANA_ROWS: ReadonlyArray<{
@@ -43,6 +191,9 @@ export const BijaInspectorModal: React.FC<BijaInspectorModalProps> = ({
   onChangeConfig,
   chart,
 }) => {
+  const [selfTestResult, setSelfTestResult] =
+    useState<SelfTestSuiteResult | null>(null);
+
   useEffect(() => {
     if (!isOpen) return;
     const handleEsc = (e: KeyboardEvent) => {
@@ -56,6 +207,10 @@ export const BijaInspectorModal: React.FC<BijaInspectorModalProps> = ({
 
   const applyPreset = (preset: CalculationPreset) => {
     onChangeConfig(createPresetConfig(preset));
+  };
+
+  const handleRunSelfTest = () => {
+    setSelfTestResult(runGoldenRegressionSuite(config));
   };
 
   const updateBija = (key: keyof BhaganaBijaConfig, rawVal: string) => {
@@ -193,6 +348,106 @@ export const BijaInspectorModal: React.FC<BijaInspectorModalProps> = ({
                 Live Ayanamsha: <strong className="text-[#D4A853]">{formatDMS(chart.ayanamsha)}</strong> ({chart.ayanamsha.toFixed(4)}°)
               </span>
             </div>
+          </div>
+
+          {/* Golden-Chart Regression Self-Test */}
+          <div className="p-4 rounded-md bg-[#0D1118] border border-[#1F2735] space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div className="text-sm font-semibold text-[#EAE4D7]">
+                  Golden-Chart Regression Self-Test
+                </div>
+                <p className="text-xs text-[#8994A7] mt-0.5">
+                  Verifies deterministic Vinay Jha planetary longitudes (1918 &amp; 1986 Patna benchmarks) and 337-Bindu SAV parity offline.
+                </p>
+              </div>
+              <div className="flex items-center gap-3 shrink-0">
+                {selfTestResult && (
+                  <span
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-mono font-semibold ${
+                      selfTestResult.passedCount === selfTestResult.totalCount
+                        ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/35'
+                        : 'bg-rose-500/15 text-rose-300 border border-rose-500/35'
+                    }`}
+                  >
+                    {selfTestResult.passedCount === selfTestResult.totalCount ? (
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                    ) : (
+                      <XCircle className="w-3.5 h-3.5" />
+                    )}
+                    {selfTestResult.passedCount}/{selfTestResult.totalCount}{' '}
+                    {selfTestResult.passedCount === selfTestResult.totalCount
+                      ? 'PASS'
+                      : 'FAIL'}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={handleRunSelfTest}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#EAE4D7] bg-[#171E2B] border border-[#2C374A] rounded-md hover:border-[#D4A853]/70 hover:text-[#F5EFE3] transition-colors whitespace-nowrap"
+                >
+                  <Play className="w-3.5 h-3.5 text-[#D4A853]" />
+                  Run Engine Self-Test
+                </button>
+              </div>
+            </div>
+
+            {selfTestResult && (
+              <div className="pt-2 border-t border-[#1A2230] space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#7E899B] font-mono">
+                  <span>Target: {selfTestResult.evaluatedLabel}</span>
+                  <span>Executed at {selfTestResult.ranAt}</span>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {selfTestResult.cases.map((tc) => (
+                    <div
+                      key={tc.id}
+                      className="bg-[#11161F] border border-[#1E2634] rounded p-3 space-y-2"
+                    >
+                      <div className="border-b border-[#1A2230] pb-1.5">
+                        <div className="font-mono text-xs font-semibold text-[#F2D184]">
+                          {tc.title}
+                        </div>
+                        <div className="text-[11px] text-[#7E899B]">{tc.subtitle}</div>
+                      </div>
+                      <ul className="divide-y divide-[#18202D] text-xs">
+                        {tc.checks.map((chk) => (
+                          <li
+                            key={chk.id}
+                            className="py-1.5 flex items-center justify-between gap-2"
+                          >
+                            <div className="min-w-0">
+                              <span className="font-medium text-[#EAE4D7]">
+                                {chk.label}
+                              </span>
+                              <div className="font-mono tabular-nums text-[10.5px] text-[#8994A7]">
+                                {chk.actual}{' '}
+                                <span className="text-[#59657A]">vs</span>{' '}
+                                {chk.expected} · {chk.delta}
+                              </div>
+                            </div>
+                            <span
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded font-mono text-[10.5px] font-semibold shrink-0 ${
+                                chk.passed
+                                  ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/35'
+                                  : 'bg-rose-500/15 text-rose-300 border border-rose-500/35'
+                              }`}
+                            >
+                              {chk.passed ? (
+                                <CheckCircle2 className="w-3 h-3" />
+                              ) : (
+                                <XCircle className="w-3 h-3" />
+                              )}
+                              {chk.passed ? 'PASS' : 'FAIL'}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Ch. 2 v. 46 Bhujantara Correction Control */}

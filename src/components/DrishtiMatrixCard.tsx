@@ -139,12 +139,12 @@ export const DrishtiMatrixCard: React.FC<DrishtiMatrixCardProps> = ({
       </div>
 
       {/* Scrollable Matrix */}
-      <div className="overflow-x-auto">
+      <div className="overflow-x-auto overscroll-x-contain">
         {tab === 'bhavas' ? (
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="border-b border-[#1F2735] bg-[#0D1118] text-[11px] font-medium text-[#7F8B9E]">
-                <th className="py-2.5 pl-5 pr-3 whitespace-nowrap sticky left-0 bg-[#0D1118] z-10">
+                <th className="py-2.5 pl-4 sm:pl-5 pr-3 whitespace-nowrap sticky left-0 bg-[#0D1118] z-10 border-r border-[#1C2432]">
                   Aspecting ↓ / Bhava →
                 </th>
                 {chart.bhavaCusps.map((c) => {
@@ -172,11 +172,17 @@ export const DrishtiMatrixCard: React.FC<DrishtiMatrixCardProps> = ({
                     key={src.id}
                     onMouseEnter={() => onHoverPlanet(src.id)}
                     onMouseLeave={() => onHoverPlanet(null)}
-                    className={
+                    className={`group ${
                       isHovered ? 'bg-[#D4A853]/[0.08]' : 'hover:bg-[#151C28]'
-                    }
+                    }`}
                   >
-                    <th className="py-2 pl-5 pr-3 whitespace-nowrap text-xs font-medium text-[#EAE4D7] sticky left-0 bg-[#11161F] z-10 border-r border-[#1C2432]">
+                    <th
+                      className={`py-2 pl-4 sm:pl-5 pr-3 whitespace-nowrap text-xs font-medium text-[#EAE4D7] sticky left-0 z-10 border-r border-[#1C2432] transition-colors ${
+                        isHovered
+                          ? 'bg-[#21201C]'
+                          : 'bg-[#11161F] group-hover:bg-[#151C28]'
+                      }`}
+                    >
                       <span className="font-mono text-[#D4A853] font-semibold mr-2">
                         {src.abbr}
                       </span>
@@ -201,7 +207,7 @@ export const DrishtiMatrixCard: React.FC<DrishtiMatrixCardProps> = ({
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="border-b border-[#1F2735] bg-[#0D1118] text-[11px] font-medium text-[#7F8B9E]">
-                <th className="py-2.5 pl-5 pr-3 whitespace-nowrap sticky left-0 bg-[#0D1118] z-10">
+                <th className="py-2.5 pl-4 sm:pl-5 pr-3 whitespace-nowrap sticky left-0 bg-[#0D1118] z-10 border-r border-[#1C2432]">
                   Aspecting ↓ / Target →
                 </th>
                 {chart.planets.map((dst) => (
@@ -223,11 +229,17 @@ export const DrishtiMatrixCard: React.FC<DrishtiMatrixCardProps> = ({
                     key={src.id}
                     onMouseEnter={() => onHoverPlanet(src.id)}
                     onMouseLeave={() => onHoverPlanet(null)}
-                    className={
+                    className={`group ${
                       isHovered ? 'bg-[#D4A853]/[0.08]' : 'hover:bg-[#151C28]'
-                    }
+                    }`}
                   >
-                    <th className="py-2 pl-5 pr-3 whitespace-nowrap text-xs font-medium text-[#EAE4D7] sticky left-0 bg-[#11161F] z-10 border-r border-[#1C2432]">
+                    <th
+                      className={`py-2 pl-4 sm:pl-5 pr-3 whitespace-nowrap text-xs font-medium text-[#EAE4D7] sticky left-0 z-10 border-r border-[#1C2432] transition-colors ${
+                        isHovered
+                          ? 'bg-[#21201C]'
+                          : 'bg-[#11161F] group-hover:bg-[#151C28]'
+                      }`}
+                    >
                       <span className="font-mono text-[#D4A853] font-semibold mr-2">
                         {src.abbr}
                       </span>

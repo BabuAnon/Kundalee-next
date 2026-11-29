@@ -65,14 +65,16 @@ export const DeepAnalysisPanel: React.FC<DeepAnalysisPanelProps> = ({
             </span>
           </div>
 
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto overscroll-x-contain">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
                 <tr className="bg-[#0D1118] border-b border-[#1F2735] text-[11px] text-[#7F8B9E]">
-                  <th className="py-2 pl-4 pr-2">Body</th>
-                  <th className="py-2 px-2">D1 Sign &amp; Deg</th>
-                  <th className="py-2 px-2">D9</th>
-                  <th className="py-2 pl-2 pr-4 text-right">Status</th>
+                  <th className="py-2 pl-4 pr-2 sticky left-0 z-10 bg-[#0D1118] border-r border-[#1A212E] whitespace-nowrap">
+                    Body
+                  </th>
+                  <th className="py-2 px-2 whitespace-nowrap">D1 Sign &amp; Deg</th>
+                  <th className="py-2 px-2 whitespace-nowrap">D9</th>
+                  <th className="py-2 pl-2 pr-4 text-right whitespace-nowrap">Status</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#1A212E]">
@@ -84,7 +86,7 @@ export const DeepAnalysisPanel: React.FC<DeepAnalysisPanelProps> = ({
                       key={item.bodyId}
                       onMouseEnter={() => hoverBody(item.bodyId)}
                       onMouseLeave={() => hoverBody(null)}
-                      className={`transition-colors ${
+                      className={`transition-colors group ${
                         isHovered
                           ? 'bg-[#D4A853]/12'
                           : item.hasAnyHighlight
@@ -92,7 +94,15 @@ export const DeepAnalysisPanel: React.FC<DeepAnalysisPanelProps> = ({
                             : 'hover:bg-[#171E2B]/60'
                       }`}
                     >
-                      <td className="py-2 pl-4 pr-2 whitespace-nowrap">
+                      <td
+                        className={`py-2 pl-4 pr-2 whitespace-nowrap sticky left-0 z-10 border-r border-[#1A212E] transition-colors ${
+                          isHovered
+                            ? 'bg-[#21201C]'
+                            : item.hasAnyHighlight
+                              ? 'bg-[#161B23] group-hover:bg-[#171E2B]'
+                              : 'bg-[#11161F] group-hover:bg-[#171E2B]'
+                        }`}
+                      >
                         <span className="font-mono text-[11px] font-semibold text-[#D4A853] mr-2">
                           {item.abbr}
                         </span>
@@ -155,22 +165,24 @@ export const DeepAnalysisPanel: React.FC<DeepAnalysisPanelProps> = ({
             </p>
           </div>
 
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto overscroll-x-contain">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
                 <tr className="bg-[#0D1118] border-b border-[#1F2735] text-[11px] text-[#7F8B9E]">
-                  <th className="py-2 pl-4 pr-2">Point</th>
-                  <th className="py-2 px-2">Rashi &amp; Deg</th>
-                  <th className="py-2 px-2">Nakshatra</th>
-                  <th className="py-2 px-2 text-center">Bhava</th>
-                  <th className="py-2 pl-2 pr-4 text-right">Formula / Basis</th>
+                  <th className="py-2 pl-4 pr-2 sticky left-0 z-10 bg-[#0D1118] border-r border-[#1A212E] whitespace-nowrap">
+                    Point
+                  </th>
+                  <th className="py-2 px-2 whitespace-nowrap">Rashi &amp; Deg</th>
+                  <th className="py-2 px-2 whitespace-nowrap">Nakshatra</th>
+                  <th className="py-2 px-2 text-center whitespace-nowrap">Bhava</th>
+                  <th className="py-2 pl-2 pr-4 text-right whitespace-nowrap">Formula / Basis</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#1A212E]">
                 {/* Special Lagnas */}
                 {[gulika, pranapada].map((sl) => (
-                  <tr key={sl.id} className="bg-[#D4A853]/[0.04] hover:bg-[#171E2B]">
-                    <td className="py-2.5 pl-4 pr-2 whitespace-nowrap">
+                  <tr key={sl.id} className="bg-[#D4A853]/[0.04] hover:bg-[#171E2B] group">
+                    <td className="py-2.5 pl-4 pr-2 whitespace-nowrap sticky left-0 z-10 bg-[#161B23] group-hover:bg-[#171E2B] border-r border-[#1A212E] transition-colors">
                       <div className="font-medium text-[#F2D184]">{sl.name}</div>
                       <div className="text-[10.5px] text-[#7E899B]">{sl.sanskritName}</div>
                     </td>
@@ -192,8 +204,8 @@ export const DeepAnalysisPanel: React.FC<DeepAnalysisPanelProps> = ({
 
                 {/* 5 Aprakash Grahas */}
                 {aprakashGrahas.map((ag) => (
-                  <tr key={ag.id} className="hover:bg-[#171E2B]">
-                    <td className="py-2 pl-4 pr-2 whitespace-nowrap">
+                  <tr key={ag.id} className="hover:bg-[#171E2B] group">
+                    <td className="py-2 pl-4 pr-2 whitespace-nowrap sticky left-0 z-10 bg-[#11161F] group-hover:bg-[#171E2B] border-r border-[#1A212E] transition-colors">
                       <div className="font-medium text-[#EAE4D7]">{ag.name}</div>
                       <div className="text-[10.5px] text-[#788498]">{ag.sanskritName}</div>
                     </td>
@@ -478,11 +490,11 @@ export const DeepAnalysisPanel: React.FC<DeepAnalysisPanelProps> = ({
           </div>
         </div>
 
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto overscroll-x-contain">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
               <tr className="bg-[#0D1118] border-b border-[#1F2735] text-[11px] text-[#7F8B9E]">
-                <th className="py-2.5 pl-4 pr-3 sticky left-0 bg-[#0D1118] z-10 border-r border-[#1A212E] whitespace-nowrap">
+                <th className="py-2.5 pl-4 pr-3 sticky left-0 bg-[#0D1118] z-10 border-r border-[#1C2432] whitespace-nowrap">
                   Body
                 </th>
                 {DEVATA_VARGA_IDS.map((vId) => (
@@ -508,7 +520,7 @@ export const DeepAnalysisPanel: React.FC<DeepAnalysisPanelProps> = ({
                     key={row.bodyId}
                     onMouseEnter={() => hoverBody(row.bodyId)}
                     onMouseLeave={() => hoverBody(null)}
-                    className={`transition-colors ${
+                    className={`transition-colors group ${
                       isHovered
                         ? 'bg-[#D4A853]/12'
                         : row.bodyId === 'Lagna'
@@ -516,7 +528,15 @@ export const DeepAnalysisPanel: React.FC<DeepAnalysisPanelProps> = ({
                           : 'hover:bg-[#171E2B]'
                     }`}
                   >
-                    <td className="py-2 pl-4 pr-3 sticky left-0 bg-[#11161F] z-10 border-r border-[#1A212E] whitespace-nowrap">
+                    <td
+                      className={`py-2 pl-4 pr-3 sticky left-0 z-10 border-r border-[#1C2432] whitespace-nowrap transition-colors ${
+                        isHovered
+                          ? 'bg-[#21201C]'
+                          : row.bodyId === 'Lagna'
+                            ? 'bg-[#151A22] group-hover:bg-[#171E2B]'
+                            : 'bg-[#11161F] group-hover:bg-[#171E2B]'
+                      }`}
+                    >
                       <span className="font-mono text-[11px] font-semibold text-[#D4A853] mr-1.5">
                         {row.abbr}
                       </span>

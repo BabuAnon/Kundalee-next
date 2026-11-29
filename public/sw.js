@@ -1,5 +1,5 @@
-/* Kundalee Next v0.5.2 — Network-First App Shell & JS/CSS, Cache-First Icons/Manifest */
-const CACHE_NAME = 'kundalee-next-v0.5.2';
+/* Kundalee Next v0.6 — Production Offline-First Service Worker (Cloudflare Pages Ready) */
+const CACHE_NAME = 'kundalee-next-v0.6';
 
 const APP_SHELL_URLS = [
   '/',
@@ -13,19 +13,53 @@ const APP_SHELL_URLS = [
   '/apple-touch-icon.png',
 ];
 
+/**
+ * Parse Vite-built index.html on install and eagerly cache all referenced /assets/*.js & /assets/*.css
+ * so Airplane Mode works immediately after the very first visit.
+ */
+async function precacheAppShellAndAssets(cache) {
+  await Promise.allSettled(
+    APP_SHELL_URLS.map((url) =>
+      cache.add(url).catch(() => {
+        // Skip any unavailable optional asset without aborting precache
+      })
+    )
+  );
+
+  try {
+    const htmlRes = await fetch('/index.html', { cache: 'no-cache' });
+    if (htmlRes && htmlRes.ok) {
+      const htmlClone = htmlRes.clone();
+      await cache.put('/index.html', htmlClone);
+      const htmlText = await htmlRes.text();
+      const assetUrls = new Set();
+      const attrRegex = /(?:src|href)=["'](\/assets\/[^"']+)["']/gi;
+      let match = attrRegex.exec(htmlText);
+      while (match !== null) {
+        assetUrls.add(match[1]);
+        match = attrRegex.exec(htmlText);
+      }
+
+      if (assetUrls.size > 0) {
+        await Promise.allSettled(
+          Array.from(assetUrls).map((assetUrl) =>
+            cache.add(assetUrl).catch(() => {
+              // Ignore individual fetch errors during install
+            })
+          )
+        );
+      }
+    }
+  } catch {
+    // Offline install fallback: rely on whatever was cached above
+  }
+}
+
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
       .open(CACHE_NAME)
-      .then((cache) =>
-        Promise.allSettled(
-          APP_SHELL_URLS.map((url) =>
-            cache.add(url).catch(() => {
-              // Skip any unavailable asset without aborting shell precaching
-            })
-          )
-        )
-      )
+      .then((cache) => precacheAppShellAndAssets(cache))
       .then(() => self.skipWaiting())
   );
 });
@@ -45,79 +79,139 @@ self.addEventListener('activate', (event) => {
   );
 });
 
-function isStaticIconOrManifest(pathname) {
+function isNavigationOrHtml(request, pathname) {
   return (
+    request.mode === 'navigate' ||
+    pathname === '/' ||
+    pathname === '/index.html' ||
+    pathname.endsWith('.html')
+  );
+}
+
+function isStaticOrHashedAsset(pathname) {
+  return (
+    pathname.startsWith('/assets/') ||
     pathname === '/manifest.webmanifest' ||
-    /\.(?:svg|png|ico|webp)$/i.test(pathname)
+    /\.(?:js|mjs|css|woff2?|ttf|otf|eot|svg|png|ico|webp)$/i.test(pathname)
+  );
+}
+
+function isCacheableResponse(response) {
+  return (
+    response &&
+    response.ok &&
+    (response.type === 'basic' || response.type === 'cors')
   );
 }
 
 self.addEventListener('fetch', (event) => {
   const { request } = event;
 
-  // Only handle same-origin GET requests over http/https
   if (request.method !== 'GET') return;
+
   const url = new URL(request.url);
-  if (url.origin !== self.location.origin) return;
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
 
-  // Skip Vite dev HMR/internal endpoints if running in dev server
-  if (url.pathname.startsWith('/@vite') || url.pathname.startsWith('/@react-refresh')) {
+  // Cache Google Fonts stylesheets & font files if referenced
+  if (
+    url.origin === 'https://fonts.googleapis.com' ||
+    url.origin === 'https://fonts.gstatic.com'
+  ) {
+    event.respondWith(
+      caches.open(CACHE_NAME).then((cache) =>
+        cache.match(request).then((cached) => {
+          const networkFetch = fetch(request)
+            .then((networkRes) => {
+              if (networkRes && (networkRes.ok || networkRes.type === 'opaque')) {
+                cache.put(request, networkRes.clone());
+              }
+              return networkRes;
+            })
+            .catch(() => cached);
+
+          if (cached) {
+            event.waitUntil(networkFetch);
+            return cached;
+          }
+          return networkFetch;
+        })
+      )
+    );
     return;
   }
 
-  // 1. Navigation requests (index.html): Network-First, Cache-Fallback
-  if (request.mode === 'navigate') {
+  // Only handle same-origin requests beyond font CDNs
+  if (url.origin !== self.location.origin) return;
+
+  // Skip Vite dev-only HMR/internal endpoints
+  if (
+    url.pathname.startsWith('/@vite') ||
+    url.pathname.startsWith('/@react-refresh') ||
+    url.pathname.startsWith('/__vite')
+  ) {
+    return;
+  }
+
+  // 1. Navigation & HTML: Network-First with Cache-Fallback
+  if (isNavigationOrHtml(request, url.pathname)) {
     event.respondWith(
       fetch(request)
         .then((networkResponse) => {
-          if (networkResponse && networkResponse.ok) {
-            const clone = networkResponse.clone();
+          if (isCacheableResponse(networkResponse)) {
+            const cloneForReq = networkResponse.clone();
+            const cloneForIndex = networkResponse.clone();
             caches.open(CACHE_NAME).then((cache) => {
-              cache.put('/index.html', clone);
+              cache.put(request, cloneForReq);
+              cache.put('/index.html', cloneForIndex);
             });
           }
           return networkResponse;
         })
         .catch(() =>
-          caches.match(request).then((cached) => cached || caches.match('/index.html'))
+          caches
+            .open(CACHE_NAME)
+            .then((cache) =>
+              cache
+                .match(request)
+                .then((matched) => matched || cache.match('/index.html'))
+                .then((matched) => matched || cache.match('/'))
+            )
         )
     );
     return;
   }
 
-  // 2. Static icons & manifest: Cache-First with network fill
-  if (isStaticIconOrManifest(url.pathname)) {
+  // 2. Vite hashed production /assets/*, fonts, icons & manifest:
+  //    Cache-First with background update (stale-while-revalidate)
+  if (isStaticOrHashedAsset(url.pathname)) {
     event.respondWith(
-      caches.match(request).then((cachedResponse) => {
-        if (cachedResponse) {
-          return cachedResponse;
-        }
-        return fetch(request).then((networkResponse) => {
-          if (
-            networkResponse &&
-            networkResponse.ok &&
-            networkResponse.type === 'basic'
-          ) {
-            const clone = networkResponse.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
+      caches.open(CACHE_NAME).then((cache) =>
+        cache.match(request).then((cachedResponse) => {
+          const networkUpdate = fetch(request)
+            .then((networkResponse) => {
+              if (isCacheableResponse(networkResponse)) {
+                cache.put(request, networkResponse.clone());
+              }
+              return networkResponse;
+            })
+            .catch(() => cachedResponse);
+
+          if (cachedResponse) {
+            event.waitUntil(networkUpdate);
+            return cachedResponse;
           }
-          return networkResponse;
-        });
-      })
+          return networkUpdate;
+        })
+      )
     );
     return;
   }
 
-  // 3. JS/CSS bundles & other app assets: Network-First, Cache-Fallback
+  // 3. All other same-origin GET requests: Network-First with Cache-Fallback
   event.respondWith(
     fetch(request)
       .then((networkResponse) => {
-        if (
-          networkResponse &&
-          networkResponse.ok &&
-          networkResponse.type === 'basic'
-        ) {
+        if (isCacheableResponse(networkResponse)) {
           const clone = networkResponse.clone();
           caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
         }

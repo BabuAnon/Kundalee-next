@@ -168,11 +168,13 @@ export const PlanetaryTable: React.FC<PlanetaryTableProps> = ({
       )}
 
       {/* Data Table */}
-      <div className="overflow-x-auto">
+      <div className="overflow-x-auto overscroll-x-contain">
         <table className="w-full text-left border-collapse">
           <thead>
             <tr className="border-b border-[#1F2735] bg-[#0D1118] text-[11px] font-medium text-[#7F8B9E]">
-              <th className="py-2.5 pl-5 pr-3 whitespace-nowrap">Body</th>
+              <th className="py-2.5 pl-4 sm:pl-5 pr-3 whitespace-nowrap sticky left-0 z-10 bg-[#0D1118] border-r border-[#1C2432]">
+                Body
+              </th>
               <th className="py-2.5 px-3 whitespace-nowrap">Rashi</th>
               <th className="py-2.5 px-3 whitespace-nowrap">Deg in Sign</th>
               <th className="py-2.5 px-3 whitespace-nowrap">Sidereal 360°</th>
@@ -203,14 +205,14 @@ export const PlanetaryTable: React.FC<PlanetaryTableProps> = ({
           </thead>
           <tbody className="divide-y divide-[#1A212E] text-sm">
             {/* Ascendant (Lagna) Row */}
-            <tr className="bg-[#D4A853]/[0.03] hover:bg-[#D4A853]/[0.07] transition-colors">
-              <td className="py-2.5 pl-5 pr-3 whitespace-nowrap">
+            <tr className="bg-[#D4A853]/[0.03] hover:bg-[#D4A853]/[0.07] transition-colors group">
+              <td className="py-2.5 pl-4 sm:pl-5 pr-3 whitespace-nowrap sticky left-0 z-10 bg-[#151A22] group-hover:bg-[#1C212A] border-r border-[#1C2432] transition-colors">
                 <div className="flex items-baseline gap-2">
                   <span className="font-mono text-xs font-semibold text-[#D4A853] w-6">
                     Asc
                   </span>
                   <span className="font-medium text-[#F2ECE0]">Lagna</span>
-                  <span className="text-xs text-[#788498]">Udaya</span>
+                  <span className="text-xs text-[#788498] hidden sm:inline">Udaya</span>
                 </div>
               </td>
               <td className="py-2.5 px-3 whitespace-nowrap text-[#EAE4D7]">
@@ -279,11 +281,17 @@ export const PlanetaryTable: React.FC<PlanetaryTableProps> = ({
                   key={p.id}
                   onMouseEnter={() => onHoverPlanet(p.id)}
                   onMouseLeave={() => onHoverPlanet(null)}
-                  className={`transition-colors cursor-default ${
+                  className={`transition-colors cursor-default group ${
                     isHovered ? 'bg-[#D4A853]/[0.10]' : 'hover:bg-[#171E2B]'
                   }`}
                 >
-                  <td className="py-2.5 pl-5 pr-3 whitespace-nowrap">
+                  <td
+                    className={`py-2.5 pl-4 sm:pl-5 pr-3 whitespace-nowrap sticky left-0 z-10 border-r border-[#1C2432] transition-colors ${
+                      isHovered
+                        ? 'bg-[#21201C]'
+                        : 'bg-[#11161F] group-hover:bg-[#171E2B]'
+                    }`}
+                  >
                     <div className="flex items-baseline gap-2">
                       <span
                         className={`font-mono text-xs font-semibold w-6 ${
@@ -293,7 +301,9 @@ export const PlanetaryTable: React.FC<PlanetaryTableProps> = ({
                         {p.abbr}
                       </span>
                       <span className="font-medium text-[#EAE4D7]">{p.id}</span>
-                      <span className="text-xs text-[#788498]">{p.sanskritName}</span>
+                      <span className="text-xs text-[#788498] hidden sm:inline">
+                        {p.sanskritName}
+                      </span>
                     </div>
                   </td>
                   <td className="py-2.5 px-3 whitespace-nowrap text-[#EAE4D7]">

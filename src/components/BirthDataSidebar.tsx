@@ -1,5 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
+  Bookmark,
   Clock,
   Download,
   History,
@@ -8,7 +9,7 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
-import { CityRecord } from '../data/cities';
+import { CityRecord } from '../data/offlineCities';
 import {
   BirthInput,
   CalculationPreset,
@@ -20,7 +21,7 @@ import {
   SavedChartRecord,
   exportChartsAsJson,
   parseImportedChartsJson,
-} from '../utils/storage';
+} from '../utils/chartStorage';
 import { CitySearchCombobox } from './CitySearchCombobox';
 
 interface BirthDataSidebarProps {
@@ -30,6 +31,7 @@ interface BirthDataSidebarProps {
   onSelectPreset: (preset: CalculationPreset) => void;
   onToggleBhujantara: (enabled: boolean) => void;
   onOpenBijaInspector: () => void;
+  onOpenSavedCharts: () => void;
   chart: ChartCalculationResult;
   savedCharts: SavedChartRecord[];
   activeChartId: string | null;
@@ -71,6 +73,7 @@ export const BirthDataSidebar: React.FC<BirthDataSidebarProps> = ({
   onSelectPreset,
   onToggleBhujantara,
   onOpenBijaInspector,
+  onOpenSavedCharts,
   chart,
   savedCharts,
   activeChartId,
@@ -267,6 +270,9 @@ export const BirthDataSidebar: React.FC<BirthDataSidebarProps> = ({
         <CitySearchCombobox
           currentLocationName={birth.locationName}
           onSelectCity={handleCitySelect}
+          onChangeLocationName={(locationName) =>
+            onChangeBirth({ ...birth, locationName })
+          }
         />
 
         {/* Historical India Timezone Helper Banner */}
@@ -559,16 +565,34 @@ export const BirthDataSidebar: React.FC<BirthDataSidebarProps> = ({
         </dl>
       </section>
 
-      {/* Saved Charts Library */}
+      {/* Saved Charts Quick Library */}
       <section
         id="saved-charts"
         className="bg-[#11161F] border border-[#222B3A] rounded-lg p-5 space-y-3.5"
       >
         <div className="flex items-center justify-between gap-2">
-          <h2 className="font-serif text-lg font-semibold text-[#F2ECE0] tracking-wide">
-            Saved Charts
-          </h2>
+          <button
+            type="button"
+            onClick={onOpenSavedCharts}
+            className="inline-flex items-center gap-2 text-left group"
+          >
+            <h2 className="font-serif text-lg font-semibold text-[#F2ECE0] group-hover:text-[#F2D184] transition-colors tracking-wide">
+              Saved Charts
+            </h2>
+            <span className="font-mono tabular-nums text-xs text-[#7E899B]">
+              ({savedCharts.length})
+            </span>
+          </button>
           <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={onOpenSavedCharts}
+              title="Open full Saved Charts manager with tags, notes, and search"
+              className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-[#F2D184] bg-[#D4A853]/12 border border-[#D4A853]/35 rounded hover:bg-[#D4A853]/20 transition-colors whitespace-nowrap"
+            >
+              <Bookmark className="w-3 h-3" />
+              Manage
+            </button>
             <button
               type="button"
               onClick={() => exportChartsAsJson(savedCharts)}
@@ -639,6 +663,11 @@ export const BirthDataSidebar: React.FC<BirthDataSidebarProps> = ({
                     </div>
                     <div className="text-[11px] text-[#7D889B] font-mono tabular-nums truncate mt-0.5">
                       {record.birth.date} · {record.birth.time}
+                      {record.category && (
+                        <span className="font-sans text-[#BFA875]">
+                          {' '}· {record.category}
+                        </span>
+                      )}
                     </div>
                     <div className="text-[11px] text-[#667286] truncate">
                       {record.birth.locationName}
