@@ -1,0 +1,6 @@
+{
+  "name": "Kundalee Next",
+  "description": "A 100% client-side Vedic astrology workstation powered by the classical Surya Siddhanta astronomical engine, divisional charts, Jaimini Chara Karakas, and Vimshottari Dasha.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

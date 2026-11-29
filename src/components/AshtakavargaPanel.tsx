@@ -1,0 +1,529 @@
+import React, { useState } from 'react';
+import {
+  ASHTAKAVARGA_PLANETS,
+  AshtakavargaReductionMode,
+  AshtakavargaResult,
+} from '../engine/ashtakavarga';
+import {
+  ChartCalculationResult,
+  PLANET_META,
+  PlanetId,
+  RASHI_NAMES,
+} from '../engine/suryaSiddhanta';
+
+interface AshtakavargaPanelProps {
+  chart: ChartCalculationResult;
+  ashtakavarga: AshtakavargaResult;
+  hoveredPlanet: PlanetId | null;
+  onHoverPlanet: (id: PlanetId | null) => void;
+}
+
+type ColumnOrder = 'rashi' | 'house';
+type VisualMode = 'bar' | 'grid';
+
+const REDUCTION_META: Record<
+  AshtakavargaReductionMode,
+  { label: string; note: string }
+> = {
+  raw: {
+    label: 'Raw Bindus (337)',
+    note: 'Complete Parashari Bhinnashtakavarga & Sarvashtakavarga benefic points from 7 planets + Lagna',
+  },
+  trikona: {
+    label: 'Trikona Shodhana',
+    note: 'Elemental triad reduction (Fire, Earth, Air, Water) subtracting the minimum Bindu in each triad',
+  },
+  ekadhipatya: {
+    label: 'Ekadhipatya Shodhana',
+    note: 'Dual-sign lordship reduction applied after Trikona Shodhana based on planetary occupancy',
+  },
+};
+
+// South Indian 4x4 fixed sign layout for the Rashi Strength Grid
+const SOUTH_GRID_SLOTS: Array<{ row: number; col: number; signIndex: number }> = [
+  { row: 0, col: 0, signIndex: 11 }, // Pisces
+  { row: 0, col: 1, signIndex: 0 }, // Aries
+  { row: 0, col: 2, signIndex: 1 }, // Taurus
+  { row: 0, col: 3, signIndex: 2 }, // Gemini
+  { row: 1, col: 3, signIndex: 3 }, // Cancer
+  { row: 2, col: 3, signIndex: 4 }, // Leo
+  { row: 3, col: 3, signIndex: 5 }, // Virgo
+  { row: 3, col: 2, signIndex: 6 }, // Libra
+  { row: 3, col: 1, signIndex: 7 }, // Scorpio
+  { row: 3, col: 0, signIndex: 8 }, // Sagittarius
+  { row: 2, col: 0, signIndex: 9 }, // Capricorn
+  { row: 1, col: 0, signIndex: 10 }, // Aquarius
+];
+
+function getSavColorClass(value: number, mode: AshtakavargaReductionMode): string {
+  if (mode !== 'raw') {
+    if (value >= 16) return 'text-emerald-300 font-semibold';
+    if (value <= 6) return 'text-rose-300';
+    return 'text-[#EAE4D7]';
+  }
+  if (value >= 28) return 'text-emerald-300 bg-emerald-500/12 font-semibold';
+  if (value <= 24) return 'text-rose-300 bg-rose-500/12 font-semibold';
+  return 'text-[#E8C574] font-medium';
+}
+
+function getBavCellClass(value: number, mode: AshtakavargaReductionMode): string {
+  if (mode !== 'raw') {
+    if (value === 0) return 'text-[#4D586B]';
+    if (value >= 3) return 'text-emerald-300 font-medium';
+    return 'text-[#C8D0DC]';
+  }
+  if (value >= 5) return 'text-emerald-300 font-semibold';
+  if (value === 4) return 'text-[#E5DFD3]';
+  if (value === 3) return 'text-[#9DA6B5]';
+  return 'text-rose-300/90';
+}
+
+export const AshtakavargaPanel: React.FC<AshtakavargaPanelProps> = ({
+  chart,
+  ashtakavarga,
+  hoveredPlanet,
+  onHoverPlanet,
+}) => {
+  const [reductionMode, setReductionMode] =
+    useState<AshtakavargaReductionMode>('raw');
+  const [columnOrder, setColumnOrder] = useState<ColumnOrder>('rashi');
+  const [visualMode, setVisualMode] = useState<VisualMode>('bar');
+
+  const activeSet = ashtakavarga[reductionMode];
+  const lagnaSign = ashtakavarga.lagnaSignIndex;
+
+  // Ordered 12 columns (either Aries..Pisces or H1..H12 starting from Lagna)
+  const columns = Array.from({ length: 12 }, (_, idx) => {
+    const signIndex =
+      columnOrder === 'rashi' ? idx : (lagnaSign + idx) % 12;
+    const houseFromLagna = ((signIndex - lagnaSign + 12) % 12) + 1;
+    return {
+      signIndex,
+      houseFromLagna,
+      signName: RASHI_NAMES[signIndex].en,
+      signAbbr: RASHI_NAMES[signIndex].abbr,
+    };
+  });
+
+  const maxSav = Math.max(
+    reductionMode === 'raw' ? 44 : 24,
+    ...activeSet.sav
+  );
+
+  // Compute strongest and weakest houses
+  const houseStats = ashtakavarga.houses.map((h) => ({
+    ...h,
+    value:
+      reductionMode === 'raw'
+        ? h.sav
+        : reductionMode === 'trikona'
+          ? h.trikonaSav
+          : h.ekadhipatyaSav,
+  }));
+
+  const strongest = [...houseStats].sort((a, b) => b.value - a.value)[0];
+  const weakest = [...houseStats].sort((a, b) => a.value - b.value)[0];
+
+  return (
+    <div className="space-y-6">
+      {/* Main 7x12 BAV + SAV Table Card */}
+      <section className="bg-[#11161F] border border-[#222B3A] rounded-lg overflow-hidden">
+        {/* Header & Mode Controls */}
+        <div className="px-5 py-4 border-b border-[#1E2634] flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h2 className="font-serif text-xl font-semibold text-[#F2ECE0] tracking-wide">
+              Parashari Ashtakavarga (BAV &amp; SAV)
+            </h2>
+            <p className="text-xs text-[#8994A7] mt-0.5">
+              {REDUCTION_META[reductionMode].note}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            {/* Reduction Toggle */}
+            <div
+              className="inline-flex flex-wrap items-center p-0.5 bg-[#0B0E14] border border-[#232C3C] rounded-md"
+              role="group"
+              aria-label="Ashtakavarga reduction mode"
+            >
+              {(['raw', 'trikona', 'ekadhipatya'] as AshtakavargaReductionMode[]).map(
+                (mode) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    onClick={() => setReductionMode(mode)}
+                    className={`px-3 py-1.5 text-xs font-medium rounded whitespace-nowrap shrink-0 transition-colors ${
+                      reductionMode === mode
+                        ? 'bg-[#D4A853] text-[#0B0E14]'
+                        : 'text-[#9DA6B5] hover:text-[#EAE4D7]'
+                    }`}
+                  >
+                    {REDUCTION_META[mode].label}
+                  </button>
+                )
+              )}
+            </div>
+
+            {/* Rashi vs House Column Ordering */}
+            <div
+              className="inline-flex items-center p-0.5 bg-[#0B0E14] border border-[#232C3C] rounded-md"
+              role="group"
+              aria-label="Column order"
+            >
+              <button
+                type="button"
+                onClick={() => setColumnOrder('rashi')}
+                className={`px-2.5 py-1.5 text-xs font-medium rounded whitespace-nowrap shrink-0 transition-colors ${
+                  columnOrder === 'rashi'
+                    ? 'bg-[#202939] text-[#F5EFE3]'
+                    : 'text-[#8994A7] hover:text-[#EAE4D7]'
+                }`}
+              >
+                Ar–Pi
+              </button>
+              <button
+                type="button"
+                onClick={() => setColumnOrder('house')}
+                className={`px-2.5 py-1.5 text-xs font-medium rounded whitespace-nowrap shrink-0 transition-colors ${
+                  columnOrder === 'house'
+                    ? 'bg-[#202939] text-[#F5EFE3]'
+                    : 'text-[#8994A7] hover:text-[#EAE4D7]'
+                }`}
+              >
+                H1–H12
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Summary Strip */}
+        <div className="px-5 py-2.5 border-b border-[#1A212E] bg-[#0D1118]/70 flex flex-wrap items-center justify-between gap-2 text-xs text-[#9DA6B5]">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span>
+              Total Bindus:{' '}
+              <strong className="font-mono tabular-nums text-[#F2D184]">
+                {activeSet.savTotal}
+              </strong>
+            </span>
+            <span aria-hidden="true">·</span>
+            <span>
+              Peak:{' '}
+              <strong className="text-emerald-300 font-medium">
+                H{strongest.houseNumber} {strongest.signName} ({strongest.value})
+              </strong>
+            </span>
+            <span aria-hidden="true">·</span>
+            <span>
+              Lowest:{' '}
+              <strong className="text-rose-300 font-medium">
+                H{weakest.houseNumber} {weakest.signName} ({weakest.value})
+              </strong>
+            </span>
+          </div>
+          {reductionMode === 'raw' && (
+            <span className="text-[11px] text-[#7D889B]">
+              SAV Highlight:{' '}
+              <span className="text-emerald-300 font-medium">≥ 28 Strong</span> ·{' '}
+              <span className="text-[#E8C574]">25–27 Moderate</span> ·{' '}
+              <span className="text-rose-300 font-medium">≤ 24 Weak</span>
+            </span>
+          )}
+        </div>
+
+        {/* 7x12 BAV + SAV Table */}
+        <div className="overflow-x-auto">
+          <table className="w-full text-center border-collapse">
+            <thead>
+              <tr className="bg-[#0D1118] border-b border-[#1F2735] text-[11px] font-medium text-[#7F8B9E]">
+                <th className="py-2.5 pl-5 pr-3 text-left whitespace-nowrap">
+                  Graha (BAV)
+                </th>
+                {columns.map((col) => {
+                  const isLagna = col.signIndex === lagnaSign;
+                  return (
+                    <th
+                      key={col.signIndex}
+                      className={`py-2 px-2 whitespace-nowrap font-mono ${
+                        isLagna ? 'text-[#D4A853]' : ''
+                      }`}
+                      title={`${col.signName} — House ${col.houseFromLagna} from Lagna`}
+                    >
+                      <div>{col.signAbbr}</div>
+                      <div className="text-[9.5px] font-normal text-[#657286]">
+                        H{col.houseFromLagna}
+                      </div>
+                    </th>
+                  );
+                })}
+                <th className="py-2.5 pl-3 pr-5 text-right whitespace-nowrap font-mono">
+                  Total
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#1A212E] font-mono tabular-nums text-xs">
+              {ASHTAKAVARGA_PLANETS.map((planetId) => {
+                const row = activeSet.bav[planetId];
+                const isHovered = hoveredPlanet === planetId;
+                const natalPos = chart.planets.find((p) => p.id === planetId);
+                return (
+                  <tr
+                    key={planetId}
+                    onMouseEnter={() => onHoverPlanet(planetId)}
+                    onMouseLeave={() => onHoverPlanet(null)}
+                    className={`transition-colors ${
+                      isHovered ? 'bg-[#D4A853]/[0.10]' : 'hover:bg-[#171E2B]/80'
+                    }`}
+                  >
+                    <td className="py-2.5 pl-5 pr-3 text-left font-sans whitespace-nowrap">
+                      <span className="font-mono font-semibold text-[#D4A853] mr-2 inline-block w-5">
+                        {PLANET_META[planetId].abbr}
+                      </span>
+                      <span className="text-[#EAE4D7] font-medium">{planetId}</span>
+                    </td>
+                    {columns.map((col) => {
+                      const val = row[col.signIndex];
+                      const isNatalOccupied = natalPos?.signIndex === col.signIndex;
+                      return (
+                        <td
+                          key={col.signIndex}
+                          title={`${planetId} BAV in ${col.signName} (H${col.houseFromLagna}): ${val} Bindus${
+                            isNatalOccupied ? ` · ${planetId} natal sign` : ''
+                          }`}
+                          className={`py-2 px-2 ${getBavCellClass(val, reductionMode)} ${
+                            isNatalOccupied
+                              ? 'underline decoration-[#D4A853]/70 underline-offset-4'
+                              : ''
+                          }`}
+                        >
+                          {val}
+                        </td>
+                      );
+                    })}
+                    <td className="py-2.5 pl-3 pr-5 text-right text-[#D5CFC2] font-semibold">
+                      {activeSet.bavTotals[planetId]}
+                    </td>
+                  </tr>
+                );
+              })}
+
+              {/* Sarvashtakavarga (SAV) Summary Row */}
+              <tr className="bg-[#0D1118] border-t-2 border-[#2A3548] text-[13px]">
+                <td className="py-3 pl-5 pr-3 text-left font-sans whitespace-nowrap">
+                  <span className="font-semibold text-[#F5EFE3]">
+                    Sarvashtakavarga (SAV)
+                  </span>
+                </td>
+                {columns.map((col) => {
+                  const savVal = activeSet.sav[col.signIndex];
+                  return (
+                    <td
+                      key={col.signIndex}
+                      title={`${col.signName} (H${col.houseFromLagna}): ${savVal} SAV Bindus`}
+                      className={`py-3 px-2 ${getSavColorClass(savVal, reductionMode)}`}
+                    >
+                      {savVal}
+                    </td>
+                  );
+                })}
+                <td className="py-3 pl-3 pr-5 text-right text-[#F2D184] font-semibold">
+                  {activeSet.savTotal}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {/* 12-House Bar Chart & Rashi Grid Visualizer */}
+      <section className="bg-[#11161F] border border-[#222B3A] rounded-lg overflow-hidden">
+        <div className="px-5 py-4 border-b border-[#1E2634] flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h3 className="font-serif text-lg font-semibold text-[#F2ECE0] tracking-wide">
+              Sarvashtakavarga House &amp; Rashi Distribution
+            </h3>
+            <p className="text-xs text-[#8994A7] mt-0.5">
+              Comparing 12 Bhavas from Natal Lagna ({RASHI_NAMES[lagnaSign].en}) · Underlined BAV cells above mark natal occupancy
+            </p>
+          </div>
+
+          <div
+            className="inline-flex items-center p-0.5 bg-[#0B0E14] border border-[#232C3C] rounded-md"
+            role="group"
+            aria-label="Ashtakavarga visual view"
+          >
+            <button
+              type="button"
+              onClick={() => setVisualMode('bar')}
+              className={`px-3 py-1.5 text-xs font-medium rounded whitespace-nowrap shrink-0 transition-colors ${
+                visualMode === 'bar'
+                  ? 'bg-[#D4A853] text-[#0B0E14]'
+                  : 'text-[#9DA6B5] hover:text-[#EAE4D7]'
+              }`}
+            >
+              12-House Bar Chart
+            </button>
+            <button
+              type="button"
+              onClick={() => setVisualMode('grid')}
+              className={`px-3 py-1.5 text-xs font-medium rounded whitespace-nowrap shrink-0 transition-colors ${
+                visualMode === 'grid'
+                  ? 'bg-[#D4A853] text-[#0B0E14]'
+                  : 'text-[#9DA6B5] hover:text-[#EAE4D7]'
+              }`}
+            >
+              Rashi Grid View
+            </button>
+          </div>
+        </div>
+
+        <div className="p-5">
+          {visualMode === 'bar' ? (
+            <div className="space-y-3">
+              <div className="relative pt-2 pb-1">
+                {/* 28-Bindu Reference Line in Raw Mode */}
+                {reductionMode === 'raw' && (
+                  <div
+                    className="pointer-events-none absolute left-0 right-0 border-t border-dashed border-[#D4A853]/45 flex justify-end"
+                    style={{
+                      bottom: `${(28 / maxSav) * 180 + 44}px`,
+                    }}
+                  >
+                    <span className="text-[10px] font-mono text-[#D4A853] bg-[#11161F] px-1.5 -mt-2">
+                      28 Bindu Baseline
+                    </span>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-12 gap-1.5 sm:gap-2.5 items-end h-[224px]">
+                  {houseStats.map((h) => {
+                    const barHeight = Math.max(
+                      6,
+                      Math.round((h.value / maxSav) * 180)
+                    );
+                    const barFill =
+                      reductionMode === 'raw'
+                        ? h.value >= 28
+                          ? 'bg-emerald-500/75 border-emerald-400/60'
+                          : h.value <= 24
+                            ? 'bg-rose-500/70 border-rose-400/60'
+                            : 'bg-[#D4A853]/70 border-[#E5BE6F]/60'
+                        : 'bg-[#D4A853]/65 border-[#E5BE6F]/55';
+
+                    return (
+                      <div
+                        key={h.houseNumber}
+                        className="flex flex-col items-center justify-end h-full"
+                        title={`House ${h.houseNumber} (${h.signName}): ${h.value} SAV Bindus`}
+                      >
+                        <span
+                          className={`font-mono tabular-nums text-[11px] mb-1 ${
+                            reductionMode === 'raw' && h.value >= 28
+                              ? 'text-emerald-300 font-semibold'
+                              : reductionMode === 'raw' && h.value <= 24
+                                ? 'text-rose-300 font-semibold'
+                                : 'text-[#EAE4D7]'
+                          }`}
+                        >
+                          {h.value}
+                        </span>
+                        <div
+                          className={`w-full max-w-[38px] rounded-t border ${barFill} transition-all`}
+                          style={{ height: `${barHeight}px` }}
+                        />
+                        <div className="mt-1.5 text-center leading-tight">
+                          <div className="font-mono text-[10.5px] font-semibold text-[#D4A853]">
+                            H{h.houseNumber}
+                          </div>
+                          <div className="font-mono text-[9.5px] text-[#7D889B]">
+                            {h.signAbbr}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          ) : (
+            /* South Indian 4x4 Rashi Strength Grid */
+            <div className="max-w-[480px] mx-auto grid grid-cols-4 gap-1.5 bg-[#0B0E14] p-2 rounded-md border border-[#1E2634]">
+              {Array.from({ length: 16 }, (_, idx) => {
+                const row = Math.floor(idx / 4);
+                const col = idx % 4;
+
+                // Central 2x2 summary block
+                if (row === 1 && col === 1) {
+                  return (
+                    <div
+                      key="center-plaque"
+                      className="col-span-2 row-span-2 bg-[#11161F] border border-[#D4A853]/35 rounded flex flex-col items-center justify-center p-3 text-center"
+                    >
+                      <span className="font-mono text-[11px] font-semibold text-[#D4A853]">
+                        SARVASHTAKAVARGA
+                      </span>
+                      <span className="font-serif text-2xl font-semibold text-[#F5EFE3] mt-1">
+                        {activeSet.savTotal}
+                      </span>
+                      <span className="text-[11px] text-[#8994A7] mt-0.5">
+                        {REDUCTION_META[reductionMode].label}
+                      </span>
+                      <span className="font-mono text-[10px] text-[#707C91] mt-1.5">
+                        Lagna: {RASHI_NAMES[lagnaSign].en}
+                      </span>
+                    </div>
+                  );
+                }
+                if (
+                  (row === 1 && col === 2) ||
+                  (row === 2 && col === 1) ||
+                  (row === 2 && col === 2)
+                ) {
+                  return null;
+                }
+
+                const slot = SOUTH_GRID_SLOTS.find(
+                  (s) => s.row === row && s.col === col
+                );
+                if (!slot) return null;
+
+                const sIdx = slot.signIndex;
+                const val = activeSet.sav[sIdx];
+                const houseNum = ((sIdx - lagnaSign + 12) % 12) + 1;
+                const isLagna = sIdx === lagnaSign;
+
+                return (
+                  <div
+                    key={sIdx}
+                    className={`min-h-[82px] rounded border p-2 flex flex-col justify-between ${
+                      isLagna
+                        ? 'border-[#D4A853]/60 bg-[#D4A853]/[0.07]'
+                        : 'border-[#1E2634] bg-[#11161F]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between text-[10px] font-mono">
+                      <span className="text-[#8994A7]">{RASHI_NAMES[sIdx].abbr}</span>
+                      <span className={isLagna ? 'text-[#D4A853] font-semibold' : 'text-[#626E82]'}>
+                        {isLagna ? 'Asc' : `H${houseNum}`}
+                      </span>
+                    </div>
+                    <div
+                      className={`text-center font-mono tabular-nums text-xl py-1 rounded ${getSavColorClass(
+                        val,
+                        reductionMode
+                      )}`}
+                    >
+                      {val}
+                    </div>
+                    <div className="text-[9.5px] text-center text-[#707C91] truncate">
+                      {RASHI_NAMES[sIdx].en}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </section>
+    </div>
+  );
+};
