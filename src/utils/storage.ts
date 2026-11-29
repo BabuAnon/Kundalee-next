@@ -12,7 +12,7 @@ export interface SavedChartRecord {
 }
 
 const CHARTS_STORAGE_KEY = 'kundalee_next_saved_charts_v1';
-const CONFIG_STORAGE_KEY = 'kundalee_config_v05';
+const CONFIG_STORAGE_KEY = 'kundalee_config_v051';
 
 export const DEFAULT_REFERENCE_CHARTS: SavedChartRecord[] = [
   {

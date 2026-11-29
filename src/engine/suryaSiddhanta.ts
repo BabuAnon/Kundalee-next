@@ -272,19 +272,13 @@ export const MAKARANDA_BIJA: BhaganaBijaConfig = {
 };
 
 /**
- * Vinay Jha's Kundalee (SSS) calibrated Bija parameters (v0.5a exact Ayanamsha lock)
- * with Bhujantara enabled and 0' manual Ayanamsha offset by default.
+ * Vinay Jha's Kundalee (kundlee.dll) preset (v0.5.1):
+ * Uses pure classical Surya Siddhanta Bhaganas (ZERO_BIJA) with exact Kalpa-scale Bija,
+ * full Equation of Time (subEqOT), and kundlee.dll Manda/Shighra equations.
+ * Any non-zero bhaganaBija / arcminOffsets entered in Bija Inspector remain live-applied on top.
  */
 export const VINAY_JHA_BIJA: BhaganaBijaConfig = {
-  sun: 0,
-  moon: -0.30,
-  mars: 4.38,
-  mercury: 14.76,
-  jupiter: -7.49,
-  venus: -10.84,
-  saturn: 10.45,
-  moonApogee: -4,
-  rahu: -3.6,
+  ...ZERO_BIJA,
 };
 
 export const VINAY_JHA_AYANAMSHA_OFFSET_ARCMIN = 0;
@@ -773,17 +767,359 @@ function computeTaraGrahaTrueLon(
   return normalize360(l3 + s2);
 }
 
+// ---------------------------------------------------------------------------
+// Exact Vinay Jha (kundlee.dll) Kalpa-Scale Bija, subEqOT & Manda/Shighra
+// ---------------------------------------------------------------------------
+
+const KUNDALEE_SOLAR_YEAR_DAYS = 365.2587564814815;
+const KUNDALEE_KALPA_YEARS_AT_KALI = 1955880000.0;
+const KUNDALEE_KALPA_TOTAL_YEARS = 4320000000.0;
+const KUNDALEE_BIJA_BASE_RATE = 7.8038006420282402e-10;
+const KUNDALEE_BIJA_MARS_RATE = 7.1151017357437005e-10;
+const KUNDALEE_E_SUN = 0.018984000805087001;
+const KUNDALEE_MOON_APOGEE_REVS_PER_KALPA = 488203000;
+
+/**
+ * Exact Kalpa-scale Mandocca / Moon Apogee longitude for kundlee.dll:
+ * ((kaliYears + 1955880000.0) / 4320000000.0) * revsPerKalpa * 360
+ * Split into exact epoch fraction + Kali fraction to preserve full 53-bit IEEE-754 precision.
+ */
+function computeKundaleeKalpaLon(kaliYears: number, revsPerKalpa: number): number {
+  const epochRevs =
+    (KUNDALEE_KALPA_YEARS_AT_KALI / MAHAYUGA_SOLAR_YEARS) * (revsPerKalpa / 1000);
+  const epochFrac = positiveMod(epochRevs, 1.0);
+  const kaliRevs = (kaliYears / KUNDALEE_KALPA_TOTAL_YEARS) * revsPerKalpa;
+  return normalize360(positiveMod(epochFrac + kaliRevs, 1.0) * 360);
+}
+
+/**
+ * Exact kundlee.dll Full Equation of Time (`subEqOT`) in minutes.
+ */
+function computeKundaleeSubEqOTMinutes(
+  ahargana: number,
+  config: SuryaSiddhantaConfig
+): number {
+  const baseMean = computeMeanSnapshot(ahargana, config);
+  const meanSun0 = baseMean.sun;
+  const kaliYears = ahargana / KUNDALEE_SOLAR_YEAR_DAYS;
+  const mandoccaSun = computeKundaleeKalpaLon(kaliYears, MANDOCCA_REVS_PER_KALPA.sun);
+  const mandaKendraSun = normalize360(mandoccaSun - meanSun0);
+  const ayanamsha = computeAyanamsha(ahargana, config);
+
+  const L = normalize360(meanSun0 + ayanamsha) * DEG_TO_RAD;
+  const M = mandaKendraSun * DEG_TO_RAD;
+  const tan12 = Math.tan(12 * DEG_TO_RAD);
+  const y = tan12 * tan12;
+  const e = KUNDALEE_E_SUN;
+
+  const eotRad =
+    y * Math.sin(2 * L) -
+    0.5 * y * y * Math.sin(4 * L) -
+    2 * e * Math.sin(M) -
+    1.25 * e * e * Math.sin(2 * M) +
+    4 * e * y * Math.cos(2 * L) * Math.sin(M);
+
+  return eotRad * RAD_TO_DEG * 4.0;
+}
+
+/** Exact kundlee.dll Solar Manda equation (`grahSurya`) */
+function kundaleeGrahSuryaPhala(mandoccaSun: number, meanSun: number): number {
+  const k = normalize360(mandoccaSun - meanSun);
+  const sign = k > 180 ? -1 : 1;
+  const kFold =
+    k <= 90 ? k : k <= 180 ? 180 - k : k <= 270 ? k - 180 : 360 - k;
+  const kRad = kFold * DEG_TO_RAD;
+  const v27 = 1.0 - 1.0 / ((Math.PI * Math.PI * 8.0) / 9.0);
+  const coeff =
+    (1.0 / (1.0 - v27 * Math.cos(kRad))) *
+      (13.962634015954601 - kFold * 0.00332582160003707) +
+    (kFold * 2.0486228282198602) / 90.0 +
+    4904.0543131795202;
+  const sinPhala = (coeff * Math.sin(kRad)) / 129600.0;
+  return (
+    Math.atan2(sinPhala, Math.sqrt(Math.max(0, 1 - sinPhala * sinPhala))) *
+    RAD_TO_DEG *
+    sign
+  );
+}
+
+/** Exact kundlee.dll Lunar Manda equation (`grahChandr`) */
+function kundaleeGrahChandrPhala(moonApogee: number, meanMoon: number): number {
+  const k = normalize360(moonApogee - meanMoon);
+  const sign = k > 180 ? -1 : 1;
+  const kFold =
+    k <= 90 ? k : k <= 180 ? 180 - k : k <= 270 ? k - 180 : 360 - k;
+  const kRad = Math.max(1e-15, kFold) * DEG_TO_RAD;
+  const kShift = (kFold + 5.0464286310000004 * Math.sin(kRad)) * DEG_TO_RAD;
+  const r = (32.0 - 0.33353099759089999 * Math.sin(kRad)) / 360.0;
+  return (
+    Math.atan((r * Math.sin(kShift)) / (1 + r * Math.cos(kShift))) *
+    RAD_TO_DEG *
+    sign
+  );
+}
+
+/** Exact kundlee.dll Manda/Shighra epicycle helper for the 5 Tara Grahas */
+function kundaleeEpicycleEq(
+  target: number,
+  current: number,
+  cEven: number,
+  cDiff: number,
+  shiftDeg: number
+): number {
+  let delta = normalize360(target - current);
+  let sign = 1;
+  if (delta > 180) {
+    delta = 360 - delta;
+    sign = -1;
+  }
+  const k = Math.max(1e-14, delta);
+  const kRad = k * DEG_TO_RAD;
+  const kShiftRad = (k + shiftDeg * Math.sin(kRad)) * DEG_TO_RAD;
+  const r = (cEven - cDiff * Math.sin(kRad)) / 360.0;
+  return (
+    Math.atan((r * Math.sin(kShiftRad)) / (1 + r * Math.cos(kShiftRad))) *
+    RAD_TO_DEG *
+    sign
+  );
+}
+
+/**
+ * Exact kundlee.dll Tara Graha Manda & Shighra parameter tables: [cEven, cDiff, shiftDeg].
+ */
+type TaraGrahaKey = 'mars' | 'mercury' | 'jupiter' | 'venus' | 'saturn';
+
+const KUNDALEE_MANDA_PARAMS: Record<TaraGrahaKey, [number, number, number]> = {
+  mars: [75, 3, 5.7697818168418697],
+  mercury: [30, 2, 2.2305523354660699],
+  jupiter: [33, 1, 2.5499262884089302],
+  venus: [12, 1, 0.87549868181344703],
+  saturn: [49, 1, 3.83131302495],
+};
+
+const KUNDALEE_SHIGHRA_PARAMS: Record<TaraGrahaKey, [number, number, number]> = {
+  mars: [235, 3, 0],
+  mercury: [133, 1, 0],
+  jupiter: [70, -2, 0],
+  venus: [262, 2, 0],
+  saturn: [39, -1, 0],
+};
+
+function computeKundaleeTaraGraha(
+  meanLon: number,
+  shighrochcha: number,
+  mandocca: number,
+  mandaParams: [number, number, number],
+  shighraParams: [number, number, number]
+): number {
+  const s1 = kundaleeEpicycleEq(
+    shighrochcha,
+    meanLon,
+    shighraParams[0],
+    shighraParams[1],
+    shighraParams[2]
+  );
+  const l1 = normalize360(meanLon + 0.5 * s1);
+  const m1 = kundaleeEpicycleEq(
+    mandocca,
+    l1,
+    mandaParams[0],
+    mandaParams[1],
+    mandaParams[2]
+  );
+  const l2 = normalize360(l1 + 0.5 * m1);
+  const m2 = kundaleeEpicycleEq(
+    mandocca,
+    l2,
+    mandaParams[0],
+    mandaParams[1],
+    mandaParams[2]
+  );
+  const l3 = normalize360(meanLon + m2);
+  const s2 = kundaleeEpicycleEq(
+    shighrochcha,
+    l3,
+    shighraParams[0],
+    shighraParams[1],
+    shighraParams[2]
+  );
+  return normalize360(l3 + s2);
+}
+
 interface RawTrueLongitudes {
   mean: Record<PlanetId, number>;
   trueLon: Record<PlanetId, number>;
   bhujantaraDays: number;
 }
 
+/** Exact kundlee.dll EoT revolution ratios (degrees added per eotMinutes / 1440) */
+const KUNDALEE_EOT_RATIO = {
+  sun: 1.0,
+  moon: 13.368827777777778,
+  moonApogee: 0.1130099537037037,
+  mars: 0.53167407407407408,
+  mercuryShighra: 4.1520972222222223,
+  jupiter: 0.084310185185185182,
+  venusShighra: 1.6255500000000001,
+  saturn: 0.033927777777777779,
+  ketu: -0.053758796296296298,
+} as const;
+
+function computeVinayJhaTrueLongitudes(
+  ahargana: number,
+  config: SuryaSiddhantaConfig
+): RawTrueLongitudes {
+  const eotMinutes = config.applyBhujantara
+    ? computeKundaleeSubEqOTMinutes(ahargana, config)
+    : 0;
+  const bhujantaraDays = eotMinutes / 1440.0;
+
+  // Compute all base mean longitudes, Kalpa Bija, and Mandoccas at the UNSHIFTED ahargana
+  const kaliYears = ahargana / KUNDALEE_SOLAR_YEAR_DAYS;
+  const kalpaYears = kaliYears + KUNDALEE_KALPA_YEARS_AT_KALI;
+  const bijaBase = kalpaYears * KUNDALEE_BIJA_BASE_RATE;
+  const bijaMars = kalpaYears * KUNDALEE_BIJA_MARS_RATE;
+
+  const rawMean = computeMeanSnapshot(ahargana, config);
+  const { bhaganaBija, arcminOffsets } = config;
+  const mahayugaFraction = ahargana / MAHAYUGA_CIVIL_DAYS;
+
+  const meanSun = normalize360(rawMean.sun + bhujantaraDays * KUNDALEE_EOT_RATIO.sun);
+  const meanMoon = normalize360(rawMean.moon + bhujantaraDays * KUNDALEE_EOT_RATIO.moon);
+  const meanMars = normalize360(
+    rawMean.mars + bijaMars + bhujantaraDays * KUNDALEE_EOT_RATIO.mars
+  );
+  const meanMercuryShighra = normalize360(
+    rawMean.mercuryShighra +
+      4 * bijaBase +
+      bhujantaraDays * KUNDALEE_EOT_RATIO.mercuryShighra
+  );
+  const meanJupiter = normalize360(
+    rawMean.jupiter - 2 * bijaBase + bhujantaraDays * KUNDALEE_EOT_RATIO.jupiter
+  );
+  const meanVenusShighra = normalize360(
+    rawMean.venusShighra -
+      3 * bijaBase +
+      bhujantaraDays * KUNDALEE_EOT_RATIO.venusShighra
+  );
+  const meanSaturn = normalize360(
+    rawMean.saturn + 3 * bijaBase + bhujantaraDays * KUNDALEE_EOT_RATIO.saturn
+  );
+
+  // Moon Apogee from Kalpa revolutions (488,203,000 per Kalpa) + Kalpa Bija (-1 * bijaBase) + EoT
+  const moonApogeeKalpa = computeKundaleeKalpaLon(
+    kaliYears,
+    KUNDALEE_MOON_APOGEE_REVS_PER_KALPA
+  );
+  const moonApogeeManualShift =
+    mahayugaFraction * bhaganaBija.moonApogee * 360 + arcminOffsets.moonApogee / 60;
+  const moonApogee = normalize360(
+    moonApogeeKalpa -
+      bijaBase +
+      moonApogeeManualShift +
+      bhujantaraDays * KUNDALEE_EOT_RATIO.moonApogee
+  );
+
+  // Ketu: -1 * bijaBase + EoT; Rahu = normalize360(Ketu + 180)
+  const rawKetu = normalize360(rawMean.rahu + 180);
+  const trueKetu = normalize360(
+    rawKetu - bijaBase + bhujantaraDays * KUNDALEE_EOT_RATIO.ketu
+  );
+  const trueRahu = normalize360(trueKetu + 180);
+
+  // Exact Kalpa-scale Mandoccas at unshifted ahargana
+  const mandoccaSun = computeKundaleeKalpaLon(kaliYears, MANDOCCA_REVS_PER_KALPA.sun);
+  const mandoccaMars = computeKundaleeKalpaLon(kaliYears, MANDOCCA_REVS_PER_KALPA.mars);
+  const mandoccaMercury = computeKundaleeKalpaLon(
+    kaliYears,
+    MANDOCCA_REVS_PER_KALPA.mercury
+  );
+  const mandoccaJupiter = computeKundaleeKalpaLon(
+    kaliYears,
+    MANDOCCA_REVS_PER_KALPA.jupiter
+  );
+  const mandoccaVenus = computeKundaleeKalpaLon(kaliYears, MANDOCCA_REVS_PER_KALPA.venus);
+  const mandoccaSaturn = computeKundaleeKalpaLon(
+    kaliYears,
+    MANDOCCA_REVS_PER_KALPA.saturn
+  );
+
+  // Exact kundlee.dll Manda & Shighra equations (strictly via kundaleeEpicycleEq)
+  const trueSun = normalize360(meanSun + kundaleeGrahSuryaPhala(mandoccaSun, meanSun));
+  const trueMoon = normalize360(meanMoon + kundaleeGrahChandrPhala(moonApogee, meanMoon));
+
+  const trueMars = computeKundaleeTaraGraha(
+    meanMars,
+    meanSun,
+    mandoccaMars,
+    KUNDALEE_MANDA_PARAMS.mars,
+    KUNDALEE_SHIGHRA_PARAMS.mars
+  );
+  const trueJupiter = computeKundaleeTaraGraha(
+    meanJupiter,
+    meanSun,
+    mandoccaJupiter,
+    KUNDALEE_MANDA_PARAMS.jupiter,
+    KUNDALEE_SHIGHRA_PARAMS.jupiter
+  );
+  const trueSaturn = computeKundaleeTaraGraha(
+    meanSaturn,
+    meanSun,
+    mandoccaSaturn,
+    KUNDALEE_MANDA_PARAMS.saturn,
+    KUNDALEE_SHIGHRA_PARAMS.saturn
+  );
+  const trueMercury = computeKundaleeTaraGraha(
+    meanSun,
+    meanMercuryShighra,
+    mandoccaMercury,
+    KUNDALEE_MANDA_PARAMS.mercury,
+    KUNDALEE_SHIGHRA_PARAMS.mercury
+  );
+  const trueVenus = computeKundaleeTaraGraha(
+    meanSun,
+    meanVenusShighra,
+    mandoccaVenus,
+    KUNDALEE_MANDA_PARAMS.venus,
+    KUNDALEE_SHIGHRA_PARAMS.venus
+  );
+
+  return {
+    mean: {
+      Sun: meanSun,
+      Moon: meanMoon,
+      Mars: meanMars,
+      Mercury: meanSun,
+      Jupiter: meanJupiter,
+      Venus: meanSun,
+      Saturn: meanSaturn,
+      Rahu: trueRahu,
+      Ketu: trueKetu,
+    },
+    trueLon: {
+      Sun: trueSun,
+      Moon: trueMoon,
+      Mars: trueMars,
+      Mercury: trueMercury,
+      Jupiter: trueJupiter,
+      Venus: trueVenus,
+      Saturn: trueSaturn,
+      Rahu: trueRahu,
+      Ketu: trueKetu,
+    },
+    bhujantaraDays,
+  };
+}
+
 function computeAllTrueLongitudes(
   ahargana: number,
   config: SuryaSiddhantaConfig
 ): RawTrueLongitudes {
-  // Base Mean Sun & Solar Manda Equation for Ch. 2 v. 46 Bhujantara
+  if (config.preset === 'vinayjha') {
+    return computeVinayJhaTrueLongitudes(ahargana, config);
+  }
+
+  // Textbook Classical / Makaranda Surya Siddhanta engine
   const baseMean = computeMeanSnapshot(ahargana, config);
   const mandoccaSun = computeMandocca(ahargana, MANDOCCA_REVS_PER_KALPA.sun);
   const sunMandaDeg = mandaEquation(mandoccaSun, baseMean.sun, MANDA_EPICYCLE.sun);
@@ -881,6 +1217,19 @@ export function computeTrueSunLongitudeAtJD(
   config: SuryaSiddhantaConfig
 ): number {
   const ahargana = computeAhargana(julianDayUT);
+
+  if (config.preset === 'vinayjha') {
+    const eotMinutes = config.applyBhujantara
+      ? computeKundaleeSubEqOTMinutes(ahargana, config)
+      : 0;
+    const bhujantaraDays = eotMinutes / 1440.0;
+    const kaliYears = ahargana / KUNDALEE_SOLAR_YEAR_DAYS;
+    const rawMean = computeMeanSnapshot(ahargana, config);
+    const meanSun = normalize360(rawMean.sun + bhujantaraDays * KUNDALEE_EOT_RATIO.sun);
+    const mandoccaSun = computeKundaleeKalpaLon(kaliYears, MANDOCCA_REVS_PER_KALPA.sun);
+    return normalize360(meanSun + kundaleeGrahSuryaPhala(mandoccaSun, meanSun));
+  }
+
   const baseMean = computeMeanSnapshot(ahargana, config);
   const mandoccaSun = computeMandocca(ahargana, MANDOCCA_REVS_PER_KALPA.sun);
   const sunMandaDeg = mandaEquation(mandoccaSun, baseMean.sun, MANDA_EPICYCLE.sun);
@@ -1029,6 +1378,58 @@ export function computeSiderealLagnaAndMC(
 }
 
 /**
+ * Exact kundlee.dll C10_Lagna quadrant rising-time helper (in minutes).
+ */
+function lagnaRiseQuad(latDeg: number, thetaDeg: number, charaSign: number): number {
+  const dQ = RAD_TO_DEG;
+  const sinTheta = Math.sin(thetaDeg / dQ);
+  const sinDec = sinTheta * Math.sin(24.0 / dQ);
+  const decDeg =
+    Math.atan(sinDec / Math.sqrt(Math.max(1e-15, 1.0 - sinDec * sinDec))) * dQ;
+  const tanProd = Math.max(
+    -0.999999999999999,
+    Math.min(0.999999999999999, Math.tan(decDeg / dQ) * Math.tan(latDeg / dQ))
+  );
+  const charaMin =
+    charaSign *
+    4.0 *
+    dQ *
+    Math.atan(tanProd / Math.sqrt(Math.max(1e-15, 1.0 - tanProd * tanProd)));
+  const raArg = (sinTheta * Math.cos(24.0 / dQ)) / Math.cos((24.0 * sinTheta) / dQ);
+  const raMin =
+    raArg >= 1
+      ? 360.0
+      : raArg <= -1
+        ? -360.0
+        : 4.0 * dQ * Math.atan(raArg / Math.sqrt(Math.max(1e-15, 1.0 - raArg * raArg)));
+  return raMin + charaMin;
+}
+
+/**
+ * Exact kundlee.dll C10_Lagna cumulative rising time on [0, 360] degrees (returns [0, 1440] minutes).
+ */
+function lagnaRiseAt(latDeg: number, angleDeg: number): number {
+  if (angleDeg <= 90) {
+    return lagnaRiseQuad(latDeg, angleDeg, -1);
+  }
+  if (angleDeg <= 180) {
+    return (
+      lagnaRiseQuad(latDeg, 90, -1) +
+      lagnaRiseQuad(latDeg, 90, 1) -
+      lagnaRiseQuad(latDeg, 180 - angleDeg, 1)
+    );
+  }
+  if (angleDeg <= 270) {
+    return (
+      lagnaRiseQuad(latDeg, 90, -1) +
+      lagnaRiseQuad(latDeg, 90, 1) +
+      lagnaRiseQuad(latDeg, angleDeg - 180, 1)
+    );
+  }
+  return 1440.0 - Math.abs(lagnaRiseQuad(latDeg, angleDeg, -1));
+}
+
+/**
  * Sripati Paddhati Bhava Chalita Cusps (Bhava Madhya & Sandhis).
  * Trisects the quadrants between Lagna (1), IC (4), Descendant (7), and MC (10),
  * then establishes each Bhava's span from Purva Sandhi to Uttara Sandhi.
@@ -1139,7 +1540,7 @@ export function calculateBirthChart(
   const prevPositions = computeAllTrueLongitudes(ahargana - dt, config);
   const nextPositions = computeAllTrueLongitudes(ahargana + dt, config);
 
-  // Lagna, MC & Sripati Bhava Chalita Cusps
+  // Base Sidereal Lagna & MC
   const angles = computeSiderealLagnaAndMC(
     ahargana,
     nowPositions.mean.Sun,
@@ -1148,8 +1549,6 @@ export function calculateBirthChart(
     input.longitude,
     config.ayanamsha.obliquityDeg
   );
-
-  const bhavaCusps = computeSripatiBhavaCusps(angles.lagna, angles.mc);
 
   // Local Sunrise & Sunset (Kranti + Charaphala)
   const solarEvents = computeLocalSunriseSunset(
@@ -1162,75 +1561,6 @@ export function calculateBirthChart(
     julianDayUT,
     config
   );
-
-  const planetOrder: PlanetId[] = [
-    'Sun',
-    'Moon',
-    'Mars',
-    'Mercury',
-    'Jupiter',
-    'Venus',
-    'Saturn',
-    'Rahu',
-    'Ketu',
-  ];
-
-  const planets: PlanetPosition[] = planetOrder.map((id) => {
-    const lon = nowPositions.trueLon[id];
-    const meanLon = nowPositions.mean[id];
-    const dailyMotion =
-      shortestAngleDiff(nextPositions.trueLon[id], prevPositions.trueLon[id]) / (2 * dt);
-    const signIndex = Math.floor(lon / 30) % 12;
-    const degreeInSign = lon % 30;
-    const nak = getNakshatraInfo(lon);
-    const meta = PLANET_META[id];
-    const bhavaHouse = findBhavaHouse(lon, bhavaCusps);
-
-    return {
-      id,
-      abbr: meta.abbr,
-      sanskritName: meta.sanskrit,
-      meanLongitude: meanLon,
-      longitude: lon,
-      signIndex,
-      signName: RASHI_NAMES[signIndex].en,
-      signSanskrit: RASHI_NAMES[signIndex].sa,
-      degreeInSign,
-      dailyMotion,
-      isRetrograde: dailyMotion < 0,
-      nakshatraIndex: nak.nakshatraIndex,
-      nakshatraName: nak.nakshatraName,
-      nakshatraLord: nak.nakshatraLord,
-      pada: nak.pada,
-      bhavaHouse,
-    };
-  });
-
-  const ascSignIndex = Math.floor(angles.lagna / 30) % 12;
-  const ascNak = getNakshatraInfo(angles.lagna);
-
-  // Panchanga: Tithi, 27 Nitya Yogas, 60 Karanas, Ishtakala & True Sunrise-to-Sunrise Vedic Vara
-  const elongation = normalize360(nowPositions.trueLon.Moon - nowPositions.trueLon.Sun);
-  const tithiFloat = elongation / 12;
-  const tithiIndex = Math.floor(tithiFloat) % 30;
-  const tithiNumber = tithiIndex + 1;
-  const paksha: 'Shukla' | 'Krishna' = tithiNumber <= 15 ? 'Shukla' : 'Krishna';
-
-  const yogaSum = normalize360(nowPositions.trueLon.Sun + nowPositions.trueLon.Moon);
-  const yogaIndex = Math.floor(yogaSum / (360 / 27)) % 27;
-  const yogaNumber = yogaIndex + 1;
-  const yogaName = YOGA_NAMES[yogaIndex];
-
-  const halfTithiIndex = Math.floor(elongation / 6) % 60;
-  const karanaNumber = halfTithiIndex + 1;
-  const karanaName = getKaranaName(halfTithiIndex);
-
-  // Local civil day number (0 = Mon ... 6 = Sun). If birth is before local sunrise,
-  // Vedic Vara belongs to the previous civil day!
-  const civilDayNumber = Math.floor(julianDayUT + input.utcOffset / 24 + 0.5);
-  const vedicDayNumber = solarEvents.isBeforeSunrise ? civilDayNumber - 1 : civilDayNumber;
-  const varaIndex = positiveMod(vedicDayNumber, 7);
-  const moonObj = planets[1];
 
   // Exact Ishtakala (elapsed time since effective Vedic local sunrise in Ghatis & Palas; 1 day = 60 Ghatis)
   // and day/night span for Saturn's Yamardha (Gulika Lagna).
@@ -1286,6 +1616,107 @@ export function calculateBirthChart(
   const ishtakalaFormatted = `${String(ishtakalaGhatis).padStart(2, '0')} Gh ${String(
     ishtakalaPalas
   ).padStart(2, '0')} Pa`;
+
+  // Exact C10_Lagna rising-time solver for vinayjha preset (|latitude| <= 66°)
+  let finalLagna = angles.lagna;
+  if (config.preset === 'vinayjha' && Math.abs(input.latitude) <= 66) {
+    const trueSunSunrise = computeTrueSunLongitudeAtJD(effectiveSunriseJD, config);
+    const ayanDriftPerGhati = 0.015 / 365.258756481482 / 60.0;
+    const sayanaSunriseSun = normalize360(
+      trueSunSunrise + ayanamsha - ayanDriftPerGhati * ishtakalaTotalGhatis
+    );
+    const elapsedMin = positiveMod(ishtakalaTotalGhatis * 24.0, 1440.0);
+    const tTarget = positiveMod(
+      lagnaRiseAt(input.latitude, sayanaSunriseSun) + elapsedMin,
+      1440.0
+    );
+
+    let lo = 0.0;
+    let hi = 360.0;
+    for (let iter = 0; iter < 80; iter++) {
+      const mid = 0.5 * (lo + hi);
+      if (lagnaRiseAt(input.latitude, mid) < tTarget) {
+        lo = mid;
+      } else {
+        hi = mid;
+      }
+    }
+    const theta = 0.5 * (lo + hi);
+    const sunMotion = normalize360(nowPositions.trueLon.Sun - trueSunSunrise);
+    finalLagna = normalize360(theta - ayanamsha + sunMotion);
+  }
+
+  // Sripati Bhava Chalita Cusps using finalLagna
+  const bhavaCusps = computeSripatiBhavaCusps(finalLagna, angles.mc);
+
+  const planetOrder: PlanetId[] = [
+    'Sun',
+    'Moon',
+    'Mars',
+    'Mercury',
+    'Jupiter',
+    'Venus',
+    'Saturn',
+    'Rahu',
+    'Ketu',
+  ];
+
+  const planets: PlanetPosition[] = planetOrder.map((id) => {
+    const lon = nowPositions.trueLon[id];
+    const meanLon = nowPositions.mean[id];
+    const dailyMotion =
+      shortestAngleDiff(nextPositions.trueLon[id], prevPositions.trueLon[id]) / (2 * dt);
+    const signIndex = Math.floor(lon / 30) % 12;
+    const degreeInSign = lon % 30;
+    const nak = getNakshatraInfo(lon);
+    const meta = PLANET_META[id];
+    const bhavaHouse = findBhavaHouse(lon, bhavaCusps);
+
+    return {
+      id,
+      abbr: meta.abbr,
+      sanskritName: meta.sanskrit,
+      meanLongitude: meanLon,
+      longitude: lon,
+      signIndex,
+      signName: RASHI_NAMES[signIndex].en,
+      signSanskrit: RASHI_NAMES[signIndex].sa,
+      degreeInSign,
+      dailyMotion,
+      isRetrograde: dailyMotion < 0,
+      nakshatraIndex: nak.nakshatraIndex,
+      nakshatraName: nak.nakshatraName,
+      nakshatraLord: nak.nakshatraLord,
+      pada: nak.pada,
+      bhavaHouse,
+    };
+  });
+
+  const ascSignIndex = Math.floor(finalLagna / 30) % 12;
+  const ascNak = getNakshatraInfo(finalLagna);
+
+  // Panchanga: Tithi, 27 Nitya Yogas, 60 Karanas & True Sunrise-to-Sunrise Vedic Vara
+  const elongation = normalize360(nowPositions.trueLon.Moon - nowPositions.trueLon.Sun);
+  const tithiFloat = elongation / 12;
+  const tithiIndex = Math.floor(tithiFloat) % 30;
+  const tithiNumber = tithiIndex + 1;
+  const paksha: 'Shukla' | 'Krishna' = tithiNumber <= 15 ? 'Shukla' : 'Krishna';
+
+  const yogaSum = normalize360(nowPositions.trueLon.Sun + nowPositions.trueLon.Moon);
+  const yogaIndex = Math.floor(yogaSum / (360 / 27)) % 27;
+  const yogaNumber = yogaIndex + 1;
+  const yogaName = YOGA_NAMES[yogaIndex];
+
+  const halfTithiIndex = Math.floor(elongation / 6) % 60;
+  const karanaNumber = halfTithiIndex + 1;
+  const karanaName = getKaranaName(halfTithiIndex);
+
+  // Local civil day number (0 = Mon ... 6 = Sun). If birth is before local sunrise,
+  // Vedic Vara belongs to the previous civil day!
+  const civilDayNumber = Math.floor(julianDayUT + input.utcOffset / 24 + 0.5);
+  const vedicDayNumber = solarEvents.isBeforeSunrise ? civilDayNumber - 1 : civilDayNumber;
+  const varaIndex = positiveMod(vedicDayNumber, 7);
+  const moonObj = planets[1];
 
   // Special Lagna 1: Gulika Lagna (Sidereal Ascendant at end of Saturn's Yamardha portion)
   const gulikaYamardha = isDayBirth
@@ -1375,11 +1806,11 @@ export function calculateBirthChart(
     localMeanTimeHours: angles.localMeanTimeHours,
     ramcTropical: angles.ramcTropical,
     ascendant: {
-      longitude: angles.lagna,
+      longitude: finalLagna,
       signIndex: ascSignIndex,
       signName: RASHI_NAMES[ascSignIndex].en,
       signSanskrit: RASHI_NAMES[ascSignIndex].sa,
-      degreeInSign: angles.lagna % 30,
+      degreeInSign: finalLagna % 30,
       nakshatraIndex: ascNak.nakshatraIndex,
       nakshatraName: ascNak.nakshatraName,
       pada: ascNak.pada,

@@ -1,5 +1,5 @@
-/* Kundalee Next v0.5a — Network-First App Shell & JS/CSS, Cache-First Icons/Manifest */
-const CACHE_NAME = 'kundalee-next-v0.5a';
+/* Kundalee Next v0.5.2 — Network-First App Shell & JS/CSS, Cache-First Icons/Manifest */
+const CACHE_NAME = 'kundalee-next-v0.5.2';
 
 const APP_SHELL_URLS = [
   '/',
