@@ -8,7 +8,7 @@ createRoot(document.getElementById('root')!).render(<App />);
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     navigator.serviceWorker
-      .register('/sw.js', { scope: '/' })
+      .register('./sw.js', { scope: './' })
       .then((registration) => {
         if (registration.active || navigator.serviceWorker.controller) {
           window.dispatchEvent(new CustomEvent('kundalee-sw-ready'));

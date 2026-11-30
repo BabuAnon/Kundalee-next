@@ -1,21 +1,21 @@
-/* Kundalee Next v0.7b — Production Offline-First Service Worker (Cloudflare Pages Ready) */
-const CACHE_NAME = 'kundalee-next-v0.7b';
+/* Kundalee Next v0.7b — Production Offline-First Service Worker (GitHub Pages & Subpath Safe) */
+const CACHE_NAME = 'kundalee-next-v0.7b-pages';
 
 const APP_SHELL_URLS = [
-  '/',
-  '/index.html',
-  '/manifest.webmanifest',
-  '/icon-192.svg',
-  '/icon-512.svg',
-  '/icon-maskable.svg',
-  '/pwa-192x192.png',
-  '/pwa-512x512.png',
-  '/apple-touch-icon.png',
+  './',
+  './index.html',
+  './manifest.webmanifest',
+  './icon-192.svg',
+  './icon-512.svg',
+  './icon-maskable.svg',
+  './pwa-192x192.png',
+  './pwa-512x512.png',
+  './apple-touch-icon.png',
 ];
 
 /**
- * Parse Vite-built index.html on install and eagerly cache all referenced /assets/*.js & /assets/*.css
- * so Airplane Mode works immediately after the very first visit.
+ * Parse Vite-built index.html on install and eagerly cache all referenced assets/*.js & assets/*.css
+ * so Airplane Mode works immediately after the very first visit (root or GitHub Pages subpath).
  */
 async function precacheAppShellAndAssets(cache) {
   await Promise.allSettled(
@@ -27,16 +27,20 @@ async function precacheAppShellAndAssets(cache) {
   );
 
   try {
-    const htmlRes = await fetch('/index.html', { cache: 'no-cache' });
+    const htmlRes = await fetch('./index.html', { cache: 'no-cache' });
     if (htmlRes && htmlRes.ok) {
       const htmlClone = htmlRes.clone();
-      await cache.put('/index.html', htmlClone);
+      await cache.put('./index.html', htmlClone);
       const htmlText = await htmlRes.text();
       const assetUrls = new Set();
-      const attrRegex = /(?:src|href)=["'](\/assets\/[^"']+)["']/gi;
+      const attrRegex = /(?:src|href)=["']((?:\.?\/|[^"']*\/)?assets\/[^"']+)["']/gi;
       let match = attrRegex.exec(htmlText);
       while (match !== null) {
-        assetUrls.add(match[1]);
+        try {
+          assetUrls.add(new URL(match[1], self.registration.scope).href);
+        } catch {
+          assetUrls.add(match[1]);
+        }
         match = attrRegex.exec(htmlText);
       }
 
@@ -82,16 +86,17 @@ self.addEventListener('activate', (event) => {
 function isNavigationOrHtml(request, pathname) {
   return (
     request.mode === 'navigate' ||
-    pathname === '/' ||
-    pathname === '/index.html' ||
+    pathname.endsWith('/') ||
+    pathname.endsWith('/index.html') ||
     pathname.endsWith('.html')
   );
 }
 
 function isStaticOrHashedAsset(pathname) {
   return (
-    pathname.startsWith('/assets/') ||
-    pathname === '/manifest.webmanifest' ||
+    pathname.includes('/assets/') ||
+    pathname.endsWith('/manifest.webmanifest') ||
+    pathname.endsWith('/manifest.json') ||
     /\.(?:js|mjs|css|woff2?|ttf|otf|eot|svg|png|ico|webp)$/i.test(pathname)
   );
 }
@@ -162,7 +167,7 @@ self.addEventListener('fetch', (event) => {
             const cloneForIndex = networkResponse.clone();
             caches.open(CACHE_NAME).then((cache) => {
               cache.put(request, cloneForReq);
-              cache.put('/index.html', cloneForIndex);
+              cache.put('./index.html', cloneForIndex);
             });
           }
           return networkResponse;
@@ -173,8 +178,8 @@ self.addEventListener('fetch', (event) => {
             .then((cache) =>
               cache
                 .match(request)
-                .then((matched) => matched || cache.match('/index.html'))
-                .then((matched) => matched || cache.match('/'))
+                .then((matched) => matched || cache.match('./index.html'))
+                .then((matched) => matched || cache.match('./'))
             )
         )
     );
