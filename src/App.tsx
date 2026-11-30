@@ -10,10 +10,12 @@ import { GocharPanel } from './components/GocharPanel';
 import { HeaderPWAControls } from './components/PWAControls';
 import { PlanetaryTable } from './components/PlanetaryTable';
 import { SavedChartsDrawer } from './components/SavedChartsDrawer';
+import { ShadbalaPanel } from './components/ShadbalaPanel';
 import { VarshaphalaPanel } from './components/VarshaphalaPanel';
 import { ChartStyle, VedicChartSvg } from './components/VedicChartSvg';
 import { computeAdvancedKundalee } from './engine/advancedKundalee';
 import { computeAshtakavarga } from './engine/ashtakavarga';
+import { computeBalaAnalysis } from './engine/balaEngine';
 import { DashaYearType, computeVimshottariDasha } from './engine/dasha';
 import {
   computeAprakashGrahas,
@@ -53,10 +55,17 @@ const SECONDARY_VARGA_DEFS = VARGA_DEFINITIONS.filter(
   (v) => !PRIMARY_VARGA_IDS.includes(v.id)
 );
 
-type WorkspaceTab = 'natal' | 'ashtakavarga' | 'gochar' | 'varshaphala' | 'deep';
+type WorkspaceTab =
+  | 'natal'
+  | 'shadbala'
+  | 'ashtakavarga'
+  | 'gochar'
+  | 'varshaphala'
+  | 'deep';
 
 const WORKSPACE_TABS: ReadonlyArray<{ id: WorkspaceTab; label: string; subtitle: string }> = [
   { id: 'natal', label: 'Natal Chart', subtitle: 'Shodashvarga, Drishti & Dashas' },
+  { id: 'shadbala', label: 'Shadbala & Bhava', subtitle: '6-Fold Strength, Ashtagati & Bhavabala' },
   { id: 'ashtakavarga', label: 'Ashtakavarga', subtitle: 'BAV (337), SAV & Shodhana' },
   { id: 'gochar', label: 'Gochar (Transits)', subtitle: 'Vedha, Bindu & Sade Sati' },
   { id: 'varshaphala', label: 'Varshaphala', subtitle: 'Solar Return, Masapravesha & Mudda' },
@@ -152,6 +161,7 @@ export default function App() {
     [chart, bhavesha]
   );
   const ashtakavarga = useMemo(() => computeAshtakavarga(chart), [chart]);
+  const balaAnalysis = useMemo(() => computeBalaAnalysis(chart), [chart]);
   const advancedAnalysis = useMemo(
     () => computeAdvancedKundalee(chart, drishti),
     [chart, drishti]
@@ -323,7 +333,7 @@ export default function App() {
           {/* Zone 2: Clean single-line text navigation links */}
           <nav
             aria-label="Workspace sections"
-            className="hidden lg:flex items-center gap-7 text-sm font-medium text-[#9DA6B5]"
+            className="hidden xl:flex items-center gap-5 text-sm font-medium text-[#9DA6B5]"
           >
             {WORKSPACE_TABS.map((tab) => {
               const active = workspaceTab === tab.id;
@@ -357,7 +367,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => setIsSavedChartsOpen(true)}
-              className="lg:hidden px-3 py-1.5 text-xs font-medium text-[#EAE4D7] bg-[#171E2B] border border-[#2C374A] rounded-md hover:border-[#D4A853]/60 transition-colors whitespace-nowrap shrink-0"
+              className="xl:hidden px-3 py-1.5 text-xs font-medium text-[#EAE4D7] bg-[#171E2B] border border-[#2C374A] rounded-md hover:border-[#D4A853]/60 transition-colors whitespace-nowrap shrink-0"
             >
               Saved Charts
             </button>
@@ -394,11 +404,11 @@ export default function App() {
 
         {/* Right Main Workspace */}
         <main className="flex-1 min-w-0 w-full space-y-6">
-          {/* Primary 5-Pillar Workspace Tab Switcher */}
+          {/* Primary 6-Pillar Workspace Tab Switcher */}
           <div
             role="tablist"
             aria-label="Kundalee analytical modules"
-            className="bg-[#11161F] border border-[#222B3A] rounded-lg p-1.5 grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-1.5"
+            className="bg-[#11161F] border border-[#222B3A] rounded-lg p-1.5 grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-1.5"
           >
             {WORKSPACE_TABS.map((tab) => {
               const active = workspaceTab === tab.id;
@@ -935,6 +945,15 @@ export default function App() {
             </>
           )}
 
+          {workspaceTab === 'shadbala' && (
+            <ShadbalaPanel
+              chart={chart}
+              bala={balaAnalysis}
+              hoveredPlanet={hoveredPlanet}
+              onHoverPlanet={setHoveredPlanet}
+            />
+          )}
+
           {workspaceTab === 'ashtakavarga' && (
             <AshtakavargaPanel
               chart={chart}
@@ -983,7 +1002,7 @@ export default function App() {
       <footer className="border-t border-[#18202D] mt-10">
         <div className="max-w-[1440px] mx-auto px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3 text-xs text-[#6B778B]">
           <span>
-            Kundalee Next v0.6 · Offline-First Surya Siddhanta Engine · 100% Client-Side
+            Kundalee Next v0.7a · Offline-First Surya Siddhanta Engine · 100% Client-Side
           </span>
           <span className="font-mono tabular-nums">
             Epoch: Kaliyuga (18 Feb 3102 BCE · 75°46&apos;E Lanka Meridian)

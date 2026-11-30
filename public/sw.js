@@ -1,5 +1,5 @@
-/* Kundalee Next v0.6 — Production Offline-First Service Worker (Cloudflare Pages Ready) */
-const CACHE_NAME = 'kundalee-next-v0.6';
+/* Kundalee Next v0.7a2 — Production Offline-First Service Worker (Cloudflare Pages Ready) */
+const CACHE_NAME = 'kundalee-next-v0.7a2';
 
 const APP_SHELL_URLS = [
   '/',
