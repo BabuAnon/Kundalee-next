@@ -446,9 +446,9 @@ export const ShadbalaPanel: React.FC<ShadbalaPanelProps> = ({
                         className="py-2.5 px-2.5 text-right font-mono tabular-nums text-[#D8D2C5]"
                         title={
                           row.planetId === 'Sun'
-                            ? `2 × Ayana (${row.kala.ayanaBase})`
+                            ? `2 × Ayana (${row.kala.ayanaBase}) = ${row.kala.ayana}`
                             : row.planetId === 'Moon'
-                              ? `Paksha Bala (${formatNum(row.kala.paksha, 1)})`
+                              ? `Undoubled Paksha (e / 3 = ${formatNum(row.cheshtaRaw, 1)})`
                               : `Motion ${formatNum(row.cheshtaRaw, 1)} + Ayana ${row.kala.ayanaBase}`
                         }
                       >
@@ -508,13 +508,17 @@ export const ShadbalaPanel: React.FC<ShadbalaPanelProps> = ({
                         </div>
                       </td>
 
-                      <td className="py-2.5 px-2.5 text-right font-mono tabular-nums whitespace-nowrap text-[#C8D0DC]">
-                        {formatNum(row.kala.ayana, 0)}
+                      <td
+                        className="py-2.5 px-2.5 text-right font-mono tabular-nums whitespace-nowrap text-[#C8D0DC]"
+                        title={
+                          row.planetId === 'Sun'
+                            ? `Raw Ayana ${row.kala.ayanaBase} · Sun Cheshta = 2 × ${row.kala.ayanaBase} = ${row.cheshta}`
+                            : `Ayana Bala ${row.kala.ayanaBase}`
+                        }
+                      >
+                        {formatNum(row.kala.ayanaBase, 0)}
                         {row.planetId === 'Sun' && (
-                          <span
-                            className="text-[10px] text-[#D4A853] ml-1"
-                            title={`Base Ayana ${row.kala.ayanaBase} × 2`}
-                          >
+                          <span className="text-[10px] text-[#D4A853] ml-1">
                             2×
                           </span>
                         )}

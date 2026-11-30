@@ -11,12 +11,14 @@ import { HeaderPWAControls } from './components/PWAControls';
 import { PlanetaryTable } from './components/PlanetaryTable';
 import { SavedChartsDrawer } from './components/SavedChartsDrawer';
 import { ShadbalaPanel } from './components/ShadbalaPanel';
+import { UpagrahaAvasthaArgalaPanel } from './components/UpagrahaAvasthaArgalaPanel';
 import { VarshaphalaPanel } from './components/VarshaphalaPanel';
 import { ChartStyle, VedicChartSvg } from './components/VedicChartSvg';
 import { computeAdvancedKundalee } from './engine/advancedKundalee';
 import { computeAshtakavarga } from './engine/ashtakavarga';
 import { computeBalaAnalysis } from './engine/balaEngine';
 import { DashaYearType, computeVimshottariDasha } from './engine/dasha';
+import { computeV07bAnalysis } from './engine/v07bEngine';
 import {
   computeAprakashGrahas,
   computeBhavaMadhyaBhavesha,
@@ -59,17 +61,29 @@ type WorkspaceTab =
   | 'natal'
   | 'shadbala'
   | 'ashtakavarga'
+  | 'upagraha'
   | 'gochar'
   | 'varshaphala'
   | 'deep';
 
-const WORKSPACE_TABS: ReadonlyArray<{ id: WorkspaceTab; label: string; subtitle: string }> = [
+const WORKSPACE_TABS: ReadonlyArray<{
+  id: WorkspaceTab;
+  label: string;
+  navLabel?: string;
+  subtitle: string;
+}> = [
   { id: 'natal', label: 'Natal Chart', subtitle: 'Shodashvarga, Drishti & Dashas' },
   { id: 'shadbala', label: 'Shadbala & Bhava', subtitle: '6-Fold Strength, Ashtagati & Bhavabala' },
-  { id: 'ashtakavarga', label: 'Ashtakavarga', subtitle: 'BAV (337), SAV & Shodhana' },
-  { id: 'gochar', label: 'Gochar (Transits)', subtitle: 'Vedha, Bindu & Sade Sati' },
+  { id: 'ashtakavarga', label: 'Ashtakavarga', subtitle: 'BAV (337), SAV & A54 Shodhana' },
+  {
+    id: 'upagraha',
+    label: 'Upagraha, Avastha & Argala',
+    navLabel: 'Upagraha & Argala',
+    subtitle: 'Gulika, Avasthas, Argala & Ayu',
+  },
+  { id: 'gochar', label: 'Gochar (Transits)', navLabel: 'Gochar', subtitle: 'Vedha, Bindu & Sade Sati' },
   { id: 'varshaphala', label: 'Varshaphala', subtitle: 'Solar Return, Masapravesha & Mudda' },
-  { id: 'deep', label: 'Deep Analysis', subtitle: 'Devatas, Sambandh, Arudha & Upagrahas' },
+  { id: 'deep', label: 'Deep Analysis', subtitle: 'Devatas, Sambandh & Arudha' },
 ];
 
 export default function App() {
@@ -162,6 +176,10 @@ export default function App() {
   );
   const ashtakavarga = useMemo(() => computeAshtakavarga(chart), [chart]);
   const balaAnalysis = useMemo(() => computeBalaAnalysis(chart), [chart]);
+  const v07bAnalysis = useMemo(
+    () => computeV07bAnalysis(chart, ashtakavarga, uchchadi),
+    [chart, ashtakavarga, uchchadi]
+  );
   const advancedAnalysis = useMemo(
     () => computeAdvancedKundalee(chart, drishti),
     [chart, drishti]
@@ -333,7 +351,7 @@ export default function App() {
           {/* Zone 2: Clean single-line text navigation links */}
           <nav
             aria-label="Workspace sections"
-            className="hidden xl:flex items-center gap-5 text-sm font-medium text-[#9DA6B5]"
+            className="hidden xl:flex items-center gap-4 text-[13px] font-medium text-[#9DA6B5]"
           >
             {WORKSPACE_TABS.map((tab) => {
               const active = workspaceTab === tab.id;
@@ -348,7 +366,7 @@ export default function App() {
                       : 'text-[#9DA6B5] border-transparent hover:text-[#F2ECE0]'
                   }`}
                 >
-                  {tab.label}
+                  {tab.navLabel ?? tab.label}
                 </button>
               );
             })}
@@ -404,11 +422,11 @@ export default function App() {
 
         {/* Right Main Workspace */}
         <main className="flex-1 min-w-0 w-full space-y-6">
-          {/* Primary 6-Pillar Workspace Tab Switcher */}
+          {/* Primary 7-Pillar Workspace Tab Switcher */}
           <div
             role="tablist"
             aria-label="Kundalee analytical modules"
-            className="bg-[#11161F] border border-[#222B3A] rounded-lg p-1.5 grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-1.5"
+            className="bg-[#11161F] border border-[#222B3A] rounded-lg p-1.5 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7 gap-1.5"
           >
             {WORKSPACE_TABS.map((tab) => {
               const active = workspaceTab === tab.id;
@@ -963,6 +981,15 @@ export default function App() {
             />
           )}
 
+          {workspaceTab === 'upagraha' && (
+            <UpagrahaAvasthaArgalaPanel
+              chart={chart}
+              v07b={v07bAnalysis}
+              hoveredPlanet={hoveredPlanet}
+              onHoverPlanet={setHoveredPlanet}
+            />
+          )}
+
           {workspaceTab === 'gochar' && (
             <GocharPanel
               natalChart={chart}
@@ -1002,7 +1029,7 @@ export default function App() {
       <footer className="border-t border-[#18202D] mt-10">
         <div className="max-w-[1440px] mx-auto px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3 text-xs text-[#6B778B]">
           <span>
-            Kundalee Next v0.7a · Offline-First Surya Siddhanta Engine · 100% Client-Side
+            Kundalee Next v0.7b · Offline-First Surya Siddhanta Engine · 100% Client-Side
           </span>
           <span className="font-mono tabular-nums">
             Epoch: Kaliyuga (18 Feb 3102 BCE · 75°46&apos;E Lanka Meridian)

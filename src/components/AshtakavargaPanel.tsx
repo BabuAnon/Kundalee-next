@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   ASHTAKAVARGA_PLANETS,
   AshtakavargaReductionMode,
@@ -10,6 +10,11 @@ import {
   PlanetId,
   RASHI_NAMES,
 } from '../engine/suryaSiddhanta';
+import {
+  A54_GRAHA_GUNAKARAS,
+  A54_RASHI_GUNAKARAS,
+  computeA54ShodhanaAshtakavarga,
+} from '../engine/v07bEngine';
 
 interface AshtakavargaPanelProps {
   chart: ChartCalculationResult;
@@ -20,6 +25,7 @@ interface AshtakavargaPanelProps {
 
 type ColumnOrder = 'rashi' | 'house';
 type VisualMode = 'bar' | 'grid';
+type A54SubView = 'pinda' | 'trikona' | 'ekadhipatya';
 
 const REDUCTION_META: Record<
   AshtakavargaReductionMode,
@@ -88,6 +94,13 @@ export const AshtakavargaPanel: React.FC<AshtakavargaPanelProps> = ({
     useState<AshtakavargaReductionMode>('raw');
   const [columnOrder, setColumnOrder] = useState<ColumnOrder>('rashi');
   const [visualMode, setVisualMode] = useState<VisualMode>('bar');
+  const [a54View, setA54View] = useState<A54SubView>('pinda');
+  const [triggerHouse, setTriggerHouse] = useState<9 | 10 | 11>(9);
+
+  const a54 = useMemo(
+    () => computeA54ShodhanaAshtakavarga(chart, ashtakavarga),
+    [chart, ashtakavarga]
+  );
 
   const activeSet = ashtakavarga[reductionMode];
   const lagnaSign = ashtakavarga.lagnaSignIndex;
@@ -528,6 +541,259 @@ export const AshtakavargaPanel: React.FC<AshtakavargaPanelProps> = ({
               })}
             </div>
           )}
+        </div>
+      </section>
+
+      {/* Shodhana & Pinda Sadhana (A54_ShodhanAshtakvarg + Proc_94_1) */}
+      <section className="bg-[#11161F] border border-[#222B3A] rounded-lg overflow-hidden">
+        <div className="px-5 py-4 border-b border-[#1E2634] flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h3 className="font-serif text-lg font-semibold text-[#F2ECE0] tracking-wide">
+              Shodhana &amp; Pinda Sadhana (A54_ShodhanAshtakvarg)
+            </h3>
+            <p className="text-xs text-[#8994A7] mt-0.5">
+              Exact A54 Trikona &amp; Ekadhipatya reductions, Rashi/Graha/Shodhya Pinda &amp; Proc_94_1 Nakshatra/Rashi trigger points
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div
+              className="inline-flex flex-wrap items-center p-0.5 bg-[#0B0E14] border border-[#232C3C] rounded-md"
+              role="group"
+              aria-label="A54 Shodhana view"
+            >
+              {(
+                [
+                  { id: 'pinda', label: 'Pinda & Triggers' },
+                  { id: 'trikona', label: 'A54 Trikona BAV' },
+                  { id: 'ekadhipatya', label: 'A54 Ekadhipatya BAV' },
+                ] as const
+              ).map((v) => (
+                <button
+                  key={v.id}
+                  type="button"
+                  onClick={() => setA54View(v.id)}
+                  className={`px-3 py-1.5 text-xs font-medium rounded whitespace-nowrap shrink-0 transition-colors ${
+                    a54View === v.id
+                      ? 'bg-[#D4A853] text-[#0B0E14]'
+                      : 'text-[#9DA6B5] hover:text-[#EAE4D7]'
+                  }`}
+                >
+                  {v.label}
+                </button>
+              ))}
+            </div>
+
+            {a54View === 'pinda' && (
+              <div
+                className="inline-flex items-center p-0.5 bg-[#0B0E14] border border-[#232C3C] rounded-md"
+                role="group"
+                aria-label="Proc_94_1 house multiplier"
+              >
+                {([9, 10, 11] as const).map((h) => (
+                  <button
+                    key={h}
+                    type="button"
+                    onClick={() => setTriggerHouse(h)}
+                    className={`px-2.5 py-1.5 text-xs font-mono font-medium rounded whitespace-nowrap shrink-0 transition-colors ${
+                      triggerHouse === h
+                        ? 'bg-[#202939] text-[#F2D184]'
+                        : 'text-[#8994A7] hover:text-[#EAE4D7]'
+                    }`}
+                  >
+                    {h}th
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {a54View === 'pinda' ? (
+          <div className="overflow-x-auto overscroll-x-contain">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="bg-[#0D1118] border-b border-[#1E2634] text-[11px] text-[#7F8B9E]">
+                  <th className="py-2.5 pl-4 pr-3 sticky left-0 z-10 bg-[#0D1118] border-r border-[#1A2230] min-w-[125px]">
+                    Graha
+                  </th>
+                  <th className="py-2.5 px-2.5 text-right">Eka. Sum</th>
+                  <th className="py-2.5 px-2.5 text-right">Rashi Pinda</th>
+                  <th className="py-2.5 px-2.5 text-right">Graha Pinda</th>
+                  <th className="py-2.5 px-3 text-right text-[#F2D184]">
+                    Shodhya Pinda
+                  </th>
+                  <th className="py-2.5 px-3">
+                    Proc_94_1 ({triggerHouse}th House) Trinal Nakshatras
+                  </th>
+                  <th className="py-2.5 pl-3 pr-4">
+                    Trinal Rashis ({triggerHouse}th)
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#171E2B]">
+                {a54.planets.map((row) => {
+                  const isHovered = hoveredPlanet === row.planetId;
+                  const trig =
+                    row.houseTriggers.find(
+                      (t) => t.houseFromPlanet === triggerHouse
+                    ) ?? row.houseTriggers[0];
+
+                  return (
+                    <tr
+                      key={row.planetId}
+                      onMouseEnter={() => onHoverPlanet(row.planetId)}
+                      onMouseLeave={() => onHoverPlanet(null)}
+                      className={`transition-colors ${
+                        isHovered ? 'bg-[#18202E]' : 'hover:bg-[#151C28]'
+                      }`}
+                    >
+                      <td
+                        className={`py-2.5 pl-4 pr-3 sticky left-0 z-10 border-r border-[#1A2230] transition-colors ${
+                          isHovered ? 'bg-[#18202E]' : 'bg-[#11161F]'
+                        }`}
+                      >
+                        <span className="font-mono font-semibold text-[#D4A853] mr-1.5">
+                          {row.abbr}
+                        </span>
+                        <span className="font-medium text-[#F5EFE3]">
+                          {row.planetId}
+                        </span>
+                      </td>
+                      <td className="py-2.5 px-2.5 text-right font-mono tabular-nums text-[#9DA6B5]">
+                        {row.ekadhipatyaTotal}
+                      </td>
+                      <td className="py-2.5 px-2.5 text-right font-mono tabular-nums text-[#D8D2C5]">
+                        {row.rashiPinda}
+                      </td>
+                      <td className="py-2.5 px-2.5 text-right font-mono tabular-nums text-[#D8D2C5]">
+                        {row.grahaPinda}
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-mono tabular-nums font-semibold text-[#F2D184]">
+                        {row.shodhyaPinda}
+                      </td>
+                      <td className="py-2.5 px-3 whitespace-nowrap">
+                        <div className="text-[#EAE4D7]">
+                          {trig.nakshatraNames.join(' · ')}
+                        </div>
+                        <div className="text-[10px] font-mono text-[#7D889B]">
+                          {trig.isDirectFallback
+                            ? `${trig.targetSignName} bindu = 0 (direct Shodhya Pinda % 27)`
+                            : `${trig.targetSignName} (${trig.reducedBindu}) × ${row.shodhyaPinda} = ${trig.product}`}
+                        </div>
+                      </td>
+                      <td className="py-2.5 pl-3 pr-4 whitespace-nowrap text-teal-300">
+                        {trig.rashiNames.join(' · ')}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <div className="overflow-x-auto overscroll-x-contain">
+            <table className="w-full text-center border-collapse">
+              <thead>
+                <tr className="bg-[#0D1118] border-b border-[#1F2735] text-[11px] font-medium text-[#7F8B9E]">
+                  <th className="py-2.5 pl-4 pr-3 text-left whitespace-nowrap sticky left-0 z-10 bg-[#0D1118] border-r border-[#1C2432]">
+                    Graha ({a54View === 'trikona' ? 'A54 Trikona' : 'A54 Ekadhipatya'})
+                  </th>
+                  {columns.map((col) => (
+                    <th
+                      key={col.signIndex}
+                      className="py-2 px-2 whitespace-nowrap font-mono"
+                    >
+                      <div>{col.signAbbr}</div>
+                      <div className="text-[9.5px] font-normal text-[#657286]">
+                        ×{A54_RASHI_GUNAKARAS[col.signIndex]}
+                      </div>
+                    </th>
+                  ))}
+                  <th className="py-2.5 pl-3 pr-5 text-right whitespace-nowrap font-mono">
+                    Sum
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#1A212E] font-mono tabular-nums text-xs">
+                {a54.planets.map((row) => {
+                  const vals =
+                    a54View === 'trikona'
+                      ? row.trikonaBav
+                      : row.ekadhipatyaBav;
+                  const sum =
+                    a54View === 'trikona'
+                      ? row.trikonaTotal
+                      : row.ekadhipatyaTotal;
+                  return (
+                    <tr
+                      key={row.planetId}
+                      onMouseEnter={() => onHoverPlanet(row.planetId)}
+                      onMouseLeave={() => onHoverPlanet(null)}
+                      className="hover:bg-[#171E2B]/80"
+                    >
+                      <td className="py-2.5 pl-4 pr-3 text-left font-sans whitespace-nowrap sticky left-0 z-10 bg-[#11161F] border-r border-[#1C2432]">
+                        <span className="font-mono font-semibold text-[#D4A853] mr-2 inline-block w-5">
+                          {row.abbr}
+                        </span>
+                        <span className="text-[#EAE4D7] font-medium">
+                          {row.planetId}
+                        </span>
+                      </td>
+                      {columns.map((col) => {
+                        const v = vals[col.signIndex];
+                        return (
+                          <td
+                            key={col.signIndex}
+                            className={`py-2 px-2 ${
+                              v === 0
+                                ? 'text-[#4D586B]'
+                                : v >= 3
+                                  ? 'text-emerald-300 font-semibold'
+                                  : 'text-[#D8D2C5]'
+                            }`}
+                          >
+                            {v}
+                          </td>
+                        );
+                      })}
+                      <td className="py-2.5 pl-3 pr-5 text-right text-[#F2D184] font-semibold">
+                        {sum}
+                      </td>
+                    </tr>
+                  );
+                })}
+                <tr className="bg-[#0D1118] border-t-2 border-[#2A3548] font-semibold">
+                  <td className="py-2.5 pl-4 pr-3 text-left font-sans sticky left-0 z-10 bg-[#0D1118] border-r border-[#1C2432] text-[#F5EFE3]">
+                    Reduced SAV
+                  </td>
+                  {columns.map((col) => {
+                    const savV =
+                      a54View === 'trikona'
+                        ? a54.trikonaSav[col.signIndex]
+                        : a54.ekadhipatyaSav[col.signIndex];
+                    return (
+                      <td key={col.signIndex} className="py-2.5 px-2 text-[#EAE4D7]">
+                        {savV}
+                      </td>
+                    );
+                  })}
+                  <td className="py-2.5 pl-3 pr-5 text-right text-[#F2D184]">
+                    {a54View === 'trikona'
+                      ? a54.trikonaSavTotal
+                      : a54.ekadhipatyaSavTotal}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        <div className="px-5 py-2.5 bg-[#0D1118] border-t border-[#1C2432] flex flex-wrap items-center justify-between gap-2 text-[10.5px] font-mono text-[#7D889B]">
+          <span>
+            Graha Gunakaras: Su {A54_GRAHA_GUNAKARAS.Sun} · Mo {A54_GRAHA_GUNAKARAS.Moon} · Ma {A54_GRAHA_GUNAKARAS.Mars} · Me {A54_GRAHA_GUNAKARAS.Mercury} · Ju {A54_GRAHA_GUNAKARAS.Jupiter} · Ve {A54_GRAHA_GUNAKARAS.Venus} · Sa {A54_GRAHA_GUNAKARAS.Saturn}
+          </span>
+          <span>Total Shodhya Pinda: {a54.totalShodhyaPinda}</span>
         </div>
       </section>
     </div>

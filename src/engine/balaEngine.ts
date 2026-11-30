@@ -141,12 +141,37 @@ const RETROGRADE_WINDOWS: Record<
   Saturn: [114.8, 245.2],
 };
 
-// Constants mirrored from suryaSiddhanta.ts (read-only) to reconstruct Mercury/Venus Shighrochcha
+// Constants mirrored from suryaSiddhanta.ts (read-only) to reconstruct Shighrochcha & Manda-corrected longitudes
 const KUNDALEE_SOLAR_YEAR_DAYS = 365.2587564814815;
 const KUNDALEE_KALPA_YEARS_AT_KALI = 1955880000.0;
+const KUNDALEE_KALPA_TOTAL_YEARS = 4320000000.0;
 const KUNDALEE_BIJA_BASE_RATE = 7.8038006420282402e-10;
 const KUNDALEE_EOT_RATIO_MERCURY = 4.1520972222222223;
 const KUNDALEE_EOT_RATIO_VENUS = 1.6255500000000001;
+
+const SUPERIOR_MANDOCCA_REVS: Record<'Mars' | 'Jupiter' | 'Saturn', number> = {
+  Mars: 204,
+  Jupiter: 900,
+  Saturn: 39,
+};
+
+const SUPERIOR_MANDA_PARAMS: Record<
+  'Mars' | 'Jupiter' | 'Saturn',
+  [number, number, number]
+> = {
+  Mars: [75, 3, 5.7697818168418697],
+  Jupiter: [33, 1, 2.5499262884089302],
+  Saturn: [49, 1, 3.83131302495],
+};
+
+const SUPERIOR_SHIGHRA_PARAMS: Record<
+  'Mars' | 'Jupiter' | 'Saturn',
+  [number, number, number]
+> = {
+  Mars: [235, 3, 0],
+  Jupiter: [70, -2, 0],
+  Saturn: [39, -1, 0],
+};
 
 // Weekday order: Sun=0, Mon=1, Tue=2, Wed=3, Thu=4, Fri=5, Sat=6
 const WEEKDAY_LORDS: ReadonlyArray<ClassicalPlanetId> = [
@@ -714,6 +739,56 @@ function computeAyanaBalaBase(
 // D. Ashtagati (8-Speed) & Gatibala (`A38_Bala`)
 // ---------------------------------------------------------------------------
 
+/**
+ * Mirror exact kundlee.dll / Surya Siddhanta Manda-corrected longitude (`l3`)
+ * for superior Tara Grahas (Mars, Jupiter, Saturn) without modifying `suryaSiddhanta.ts`.
+ */
+function computeSuperiorMandaTrueLon(
+  chart: ChartCalculationResult,
+  planetId: 'Mars' | 'Jupiter' | 'Saturn',
+  meanLon: number,
+  meanSun: number
+): number {
+  const revsPerKalpa = SUPERIOR_MANDOCCA_REVS[planetId];
+  const kaliYears = chart.ahargana / KUNDALEE_SOLAR_YEAR_DAYS;
+  const epochRevs = (KUNDALEE_KALPA_YEARS_AT_KALI / 4320000) * (revsPerKalpa / 1000);
+  const epochFrac = positiveMod(epochRevs, 1.0);
+  const kaliRevs = (kaliYears / KUNDALEE_KALPA_TOTAL_YEARS) * revsPerKalpa;
+  const mandocca = normalize360(positiveMod(epochFrac + kaliRevs, 1.0) * 360);
+
+  const epicycleEq = (
+    target: number,
+    current: number,
+    [cEven, cDiff, shiftDeg]: [number, number, number]
+  ): number => {
+    let delta = normalize360(target - current);
+    let sign = 1;
+    if (delta > 180) {
+      delta = 360 - delta;
+      sign = -1;
+    }
+    const k = Math.max(1e-14, delta);
+    const kRad = k * DEG_TO_RAD;
+    const kShiftRad = (k + shiftDeg * Math.sin(kRad)) * DEG_TO_RAD;
+    const r = (cEven - cDiff * Math.sin(kRad)) / 360.0;
+    return (
+      (Math.atan((r * Math.sin(kShiftRad)) / (1 + r * Math.cos(kShiftRad))) *
+        180) /
+      Math.PI *
+      sign
+    );
+  };
+
+  const mP = SUPERIOR_MANDA_PARAMS[planetId];
+  const sP = SUPERIOR_SHIGHRA_PARAMS[planetId];
+  const s1 = epicycleEq(meanSun, meanLon, sP);
+  const l1 = normalize360(meanLon + 0.5 * s1);
+  const m1 = epicycleEq(mandocca, l1, mP);
+  const l2 = normalize360(l1 + 0.5 * m1);
+  const m2 = epicycleEq(mandocca, l2, mP);
+  return normalize360(meanLon + m2);
+}
+
 function classifyAshtagati(
   planet: PlanetPosition,
   shighraKendra: number | null
@@ -730,53 +805,32 @@ function classifyAshtagati(
 
   const [retStart, retEnd] = RETROGRADE_WINDOWS[pid];
   const sk = normalize360(shighraKendra);
-  const stationBand = 2.0; // degrees around stationary transitions
-
-  // Check inside retrograde window (or flagged Vakri)
-  if (sk >= retStart && sk <= retEnd) {
-    if (sk - retStart < stationBand || retEnd - sk < stationBand) {
-      return {
-        name: 'Kutila',
-        sanskritNote: 'Stationary / Transverse at Retrograde Turn',
-        gatibala: 15,
-        shighraKendra: sk,
-      };
-    }
-    // Anuvakra: retrograde re-entering previous sign or in final exit quarter of retrograde arc
-    const retSpan = retEnd - retStart;
-    const isReenteringPrevSign =
-      planet.isRetrograde && planet.degreeInSign < Math.max(0.75, Math.abs(planet.dailyMotion) * 2);
-    if (isReenteringPrevSign || sk >= retEnd - retSpan * 0.25) {
-      return {
-        name: 'Anuvakra',
-        sanskritNote: 'Retrograde Entering Previous Sign / Exiting Vakri',
-        gatibala: 30,
-        shighraKendra: sk,
-      };
-    }
-    return {
-      name: 'Vakra',
-      sanskritNote: 'Full Retrograde Motion',
-      gatibala: 60,
-      shighraKendra: sk,
-    };
-  }
-
-  // Direct motion: fold sk to distance from 0° conjunction (`d` in `[0, retStart)`)
   const d = sk <= 180 ? sk : 360 - sk;
 
-  if (d >= retStart - stationBand) {
+  // Inside retrograde window (`retStart <= d <= 180`):
+  // Central opposition half -> Vakra (60); outer retrograde half -> Anuvakra (30)
+  if (sk >= retStart && sk <= retEnd) {
+    const vakraThreshold = (retStart + 180) / 2;
+    if (d >= vakraThreshold) {
+      return {
+        name: 'Vakra',
+        sanskritNote: 'Peak Retrograde Motion (Near Opposition)',
+        gatibala: 60,
+        shighraKendra: sk,
+      };
+    }
     return {
-      name: 'Kutila',
-      sanskritNote: 'Stationary / Transverse Near Turn',
-      gatibala: 15,
+      name: 'Anuvakra',
+      sanskritNote: 'Retrograde Motion (Outer Vakri Arc)',
+      gatibala: 30,
       shighraKendra: sk,
     };
   }
 
-  const ratio = d / Math.max(1, retStart - stationBand);
+  // Direct motion arc [0, retStart) partitioned into 6 classical speeds
+  const ratio = d / Math.max(1, retStart);
 
-  if (ratio < 0.2) {
+  if (ratio < 1 / 6) {
     return {
       name: 'Shighratara',
       sanskritNote: 'Very Fast Direct Motion',
@@ -784,7 +838,7 @@ function classifyAshtagati(
       shighraKendra: sk,
     };
   }
-  if (ratio < 0.4) {
+  if (ratio < 2 / 6) {
     return {
       name: 'Shighra',
       sanskritNote: 'Fast Direct Motion',
@@ -792,7 +846,7 @@ function classifyAshtagati(
       shighraKendra: sk,
     };
   }
-  if (ratio < 0.6) {
+  if (ratio < 3 / 6) {
     return {
       name: 'Madhya',
       sanskritNote: 'Mean Direct Motion',
@@ -800,7 +854,7 @@ function classifyAshtagati(
       shighraKendra: sk,
     };
   }
-  if (ratio < 0.8) {
+  if (ratio < 4 / 6) {
     return {
       name: 'Manda',
       sanskritNote: 'Slow Direct Motion',
@@ -808,10 +862,18 @@ function classifyAshtagati(
       shighraKendra: sk,
     };
   }
+  if (ratio < 5 / 6) {
+    return {
+      name: 'Mandatara',
+      sanskritNote: 'Very Slow Direct Motion',
+      gatibala: 7.5,
+      shighraKendra: sk,
+    };
+  }
   return {
-    name: 'Mandatara',
-    sanskritNote: 'Very Slow Direct Motion',
-    gatibala: 7.5,
+    name: 'Kutila',
+    sanskritNote: 'Stationary / Transverse Near Retrograde Turn',
+    gatibala: 15,
     shighraKendra: sk,
   };
 }
@@ -981,8 +1043,9 @@ export function computeBalaAnalysis(
       cheshtaRaw = ayana; // 2 * ayanaBase
       cheshta = ayana;
     } else if (pid === 'Moon') {
-      cheshtaRaw = paksha; // 2 * pakshaBase
-      cheshta = paksha;
+      // Undoubled pakshaBase (e / 3) for Moon Cheshta Bala; Moon's Kala Paksha remains doubled
+      cheshtaRaw = pakshaBase;
+      cheshta = pakshaBase;
     } else if (pid === 'Mercury' || pid === 'Venus') {
       const shighrochcha =
         pid === 'Mercury' ? mercuryShighrochcha : venusShighrochcha;
@@ -993,8 +1056,14 @@ export function computeBalaAnalysis(
       cheshtaRaw = cheshtaKendra / 3;
       cheshta = cheshtaRaw + ayanaBase;
     } else {
-      // Mars, Jupiter, Saturn
-      shighraKendra = normalize360(meanSun - planet.meanLongitude);
+      // Mars, Jupiter, Saturn: SK = normalize360(meanSun - mandaTrueLon)
+      const mandaTrueLon = computeSuperiorMandaTrueLon(
+        chart,
+        pid,
+        planet.meanLongitude,
+        meanSun
+      );
+      shighraKendra = normalize360(meanSun - mandaTrueLon);
       const mid = circularMidpoint(planet.meanLongitude, planet.longitude);
       const cheshtaKendra = fold180(meanSun - mid);
       cheshtaRaw = cheshtaKendra / 3;
