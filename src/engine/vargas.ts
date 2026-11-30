@@ -30,7 +30,7 @@ export type VargaId =
   | 'D45'
   | 'D60';
 
-export type ChartViewId = VargaId | 'BHAVA';
+export type ChartViewId = VargaId | 'BHAVA' | `D${number}` | 'KARAKAMSHA_D9' | 'KARAKAMSHA_D1';
 
 export interface VargaDefinition {
   id: VargaId;
@@ -328,7 +328,7 @@ export function computeVargaChart(
   }
 
   const varga = VARGA_DEFINITIONS.find((v) => v.id === viewId) ?? VARGA_DEFINITIONS[0];
-  const ascVarga = computeVargaSign(chart.ascendant.longitude, viewId);
+  const ascVarga = computeVargaSign(chart.ascendant.longitude, varga.id);
 
   const bySign: Record<number, VargaPlanetPlacement[]> = {};
   const byHouse: Record<number, VargaPlanetPlacement[]> = {};
@@ -338,7 +338,7 @@ export function computeVargaChart(
   }
 
   const planets: VargaPlanetPlacement[] = chart.planets.map((p) => {
-    const pv = computeVargaSign(p.longitude, viewId);
+    const pv = computeVargaSign(p.longitude, varga.id);
     const houseNumber = ((pv.signIndex - ascVarga.signIndex + 12) % 12) + 1;
     const placement: VargaPlanetPlacement = {
       id: p.id,

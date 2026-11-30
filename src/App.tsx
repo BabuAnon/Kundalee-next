@@ -3,7 +3,7 @@ import { AlertTriangle, ChevronDown, Columns2, Square } from 'lucide-react';
 import { AshtakavargaPanel } from './components/AshtakavargaPanel';
 import { BijaInspectorModal } from './components/BijaInspectorModal';
 import { BirthDataSidebar } from './components/BirthDataSidebar';
-import { DashaTimeline } from './components/DashaTimeline';
+import { DashasEventsPanel } from './components/DashasEventsPanel';
 import { DeepAnalysisPanel } from './components/DeepAnalysisPanel';
 import { DrishtiMatrixCard } from './components/DrishtiMatrixCard';
 import { GocharPanel } from './components/GocharPanel';
@@ -12,13 +12,22 @@ import { PlanetaryTable } from './components/PlanetaryTable';
 import { SavedChartsDrawer } from './components/SavedChartsDrawer';
 import { ShadbalaPanel } from './components/ShadbalaPanel';
 import { UpagrahaAvasthaArgalaPanel } from './components/UpagrahaAvasthaArgalaPanel';
+import { VargasKarakamshaPanel } from './components/VargasKarakamshaPanel';
 import { VarshaphalaPanel } from './components/VarshaphalaPanel';
 import { ChartStyle, VedicChartSvg } from './components/VedicChartSvg';
+import { YogasDoshasPanel } from './components/YogasDoshasPanel';
 import { computeAdvancedKundalee } from './engine/advancedKundalee';
 import { computeAshtakavarga } from './engine/ashtakavarga';
 import { computeBalaAnalysis } from './engine/balaEngine';
-import { DashaYearType, computeVimshottariDasha } from './engine/dasha';
+import {
+  MultiDashaYearMode,
+  computeVimshottariEngine,
+  findActiveVimshottariAtJD,
+  getTodayIsoDate,
+  parseIsoDateToJDUT,
+} from './engine/dashaEngine';
 import { computeV07bAnalysis } from './engine/v07bEngine';
+import { computeParashariYogas } from './engine/yogaEngine';
 import {
   computeAprakashGrahas,
   computeBhavaMadhyaBhavesha,
@@ -59,6 +68,9 @@ const SECONDARY_VARGA_DEFS = VARGA_DEFINITIONS.filter(
 
 type WorkspaceTab =
   | 'natal'
+  | 'vargas'
+  | 'dashas'
+  | 'yogas'
   | 'shadbala'
   | 'ashtakavarga'
   | 'upagraha'
@@ -72,18 +84,36 @@ const WORKSPACE_TABS: ReadonlyArray<{
   navLabel?: string;
   subtitle: string;
 }> = [
-  { id: 'natal', label: 'Natal Chart', subtitle: 'Shodashvarga, Drishti & Dashas' },
-  { id: 'shadbala', label: 'Shadbala & Bhava', subtitle: '6-Fold Strength, Ashtagati & Bhavabala' },
+  { id: 'natal', label: 'Natal Chart', navLabel: 'Natal', subtitle: 'Shodashvarga, Drishti & Tables' },
+  {
+    id: 'vargas',
+    label: 'Vargas (D1–D60) & Karakamsha',
+    navLabel: 'Vargas',
+    subtitle: 'All-60, chkVarg & A45 Analytics',
+  },
+  {
+    id: 'dashas',
+    label: 'Dashas & Events',
+    navLabel: 'Dashas',
+    subtitle: '5 Systems & Event Analyzer',
+  },
+  {
+    id: 'yogas',
+    label: 'Yogas & Doshas',
+    navLabel: 'Yogas',
+    subtitle: 'Parashari A62 & Neechabhanga',
+  },
+  { id: 'shadbala', label: 'Shadbala & Bhava', navLabel: 'Shadbala', subtitle: '6-Fold Strength & Bhavabala' },
   { id: 'ashtakavarga', label: 'Ashtakavarga', subtitle: 'BAV (337), SAV & A54 Shodhana' },
   {
     id: 'upagraha',
     label: 'Upagraha, Avastha & Argala',
-    navLabel: 'Upagraha & Argala',
+    navLabel: 'Upagraha',
     subtitle: 'Gulika, Avasthas, Argala & Ayu',
   },
   { id: 'gochar', label: 'Gochar (Transits)', navLabel: 'Gochar', subtitle: 'Vedha, Bindu & Sade Sati' },
-  { id: 'varshaphala', label: 'Varshaphala', subtitle: 'Solar Return, Masapravesha & Mudda' },
-  { id: 'deep', label: 'Deep Analysis', subtitle: 'Devatas, Sambandh & Arudha' },
+  { id: 'varshaphala', label: 'Varshaphala', navLabel: 'Varsha', subtitle: 'Solar Return & Mudda Dasha' },
+  { id: 'deep', label: 'Deep Analysis', navLabel: 'Deep', subtitle: 'Devatas, Sambandh & Arudha' },
 ];
 
 export default function App() {
@@ -119,8 +149,10 @@ export default function App() {
   const [secondaryView, setSecondaryView] = useState<ChartViewId>('D9');
   const [sideBySide, setSideBySide] = useState<boolean>(true);
   const [karakaScheme, setKarakaScheme] = useState<CharaKarakaScheme>('7');
-  const [dashaYearType, setDashaYearType] = useState<DashaYearType>('tithi360');
-  const [dashaVarga, setDashaVarga] = useState<VargaId>('D1');
+  const [multiDashaYearMode, setMultiDashaYearMode] = useState<MultiDashaYearMode>('tithi');
+  const [taraShift, setTaraShift] = useState<number>(1);
+  const [kcdVarga, setKcdVarga] = useState<VargaId>('D1');
+  const [eventDate, setEventDate] = useState<string>(() => getTodayIsoDate());
   const [hoveredPlanet, setHoveredPlanet] = useState<PlanetId | null>(null);
   const [isBijaModalOpen, setIsBijaModalOpen] = useState<boolean>(false);
   const [isSavedChartsOpen, setIsSavedChartsOpen] = useState<boolean>(false);
@@ -180,6 +212,10 @@ export default function App() {
     () => computeV07bAnalysis(chart, ashtakavarga, uchchadi),
     [chart, ashtakavarga, uchchadi]
   );
+  const yogaResult = useMemo(
+    () => computeParashariYogas(chart, uchchadi),
+    [chart, uchchadi]
+  );
   const advancedAnalysis = useMemo(
     () => computeAdvancedKundalee(chart, drishti),
     [chart, drishti]
@@ -194,19 +230,12 @@ export default function App() {
     [chart]
   );
 
-  // Compute Divisional Vimshottari Dasha from Surya Siddhanta True Moon (D1..D60)
-  const moonLongitude = chart.planets[1].longitude;
-  const vimshottari = useMemo(
-    () =>
-      computeVimshottariDasha(
-        moonLongitude,
-        chart.julianDayUT,
-        birth.utcOffset,
-        dashaYearType,
-        dashaVarga
-      ),
-    [moonLongitude, chart.julianDayUT, birth.utcOffset, dashaYearType, dashaVarga]
-  );
+  // Current Vimshottari summary pointer for the Natal Chart quick-launch bar
+  const natalActiveVimshottari = useMemo(() => {
+    const vim = computeVimshottariEngine(chart, multiDashaYearMode, taraShift);
+    const targetJD = parseIsoDateToJDUT(eventDate, chart.input.utcOffset);
+    return findActiveVimshottariAtJD(vim, targetJD);
+  }, [chart, multiDashaYearMode, taraShift, eventDate]);
 
   const handleSelectPreset = (preset: CalculationPreset) => {
     setConfig(createPresetConfig(preset));
@@ -351,7 +380,7 @@ export default function App() {
           {/* Zone 2: Clean single-line text navigation links */}
           <nav
             aria-label="Workspace sections"
-            className="hidden xl:flex items-center gap-4 text-[13px] font-medium text-[#9DA6B5]"
+            className="hidden xl:flex items-center gap-2.5 text-[12px] font-medium text-[#9DA6B5]"
           >
             {WORKSPACE_TABS.map((tab) => {
               const active = workspaceTab === tab.id;
@@ -375,7 +404,7 @@ export default function App() {
               onClick={() => setIsSavedChartsOpen(true)}
               className="py-1 text-[#9DA6B5] hover:text-[#F2ECE0] border-b-2 border-transparent transition-colors whitespace-nowrap shrink-0"
             >
-              Saved Charts
+              Saved
             </button>
           </nav>
 
@@ -422,11 +451,11 @@ export default function App() {
 
         {/* Right Main Workspace */}
         <main className="flex-1 min-w-0 w-full space-y-6">
-          {/* Primary 7-Pillar Workspace Tab Switcher */}
+          {/* Primary 10-Pillar Workspace Tab Switcher */}
           <div
             role="tablist"
             aria-label="Kundalee analytical modules"
-            className="bg-[#11161F] border border-[#222B3A] rounded-lg p-1.5 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7 gap-1.5"
+            className="bg-[#11161F] border border-[#222B3A] rounded-lg p-1.5 grid grid-cols-2 sm:grid-cols-5 gap-1.5"
           >
             {WORKSPACE_TABS.map((tab) => {
               const active = workspaceTab === tab.id;
@@ -952,15 +981,76 @@ export default function App() {
             onHoverPlanet={setHoveredPlanet}
           />
 
-              {/* Interactive 5-Level Divisional Vimshottari Dasha Timeline */}
-              <DashaTimeline
-                dasha={vimshottari}
-                dashaVarga={dashaVarga}
-                onChangeDashaVarga={setDashaVarga}
-                yearType={dashaYearType}
-                onChangeYearType={setDashaYearType}
-              />
+              {/* Quick Summary Link to Unified Dashas & Events Workbench */}
+              <section className="bg-[#11161F] border border-[#222B3A] rounded-lg p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="space-y-1">
+                  <h3 className="font-serif text-base font-semibold text-[#F5EFE3]">
+                    Multi-Dasha &amp; Event Workbench
+                  </h3>
+                  <p className="text-xs text-[#9DA6B5]">
+                    {natalActiveVimshottari ? (
+                      <>
+                        Running on{' '}
+                        <span className="font-mono tabular-nums text-[#EAE4D7]">
+                          {eventDate}
+                        </span>
+                        :{' '}
+                        <strong className="text-[#F2D184] font-medium">
+                          {natalActiveVimshottari.md.lord}–{natalActiveVimshottari.ad.lord}–
+                          {natalActiveVimshottari.pd.lord}
+                        </strong>{' '}
+                        (Vimshottari) · Compare with Kalachakra (A74), Ashtottari, Yogini &amp;
+                        Jaimini Chara.
+                      </>
+                    ) : (
+                      'Inspect synchronized Vimshottari (with Tara-Shift), Kalachakra (A74 D1..D60), Ashtottari, Yogini & Jaimini Chara timelines.'
+                    )}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setWorkspaceTab('dashas')}
+                  className="px-4 py-2 text-xs font-medium text-[#0B0E14] bg-[#D4A853] rounded-md hover:bg-[#E4BB6B] transition-colors whitespace-nowrap shrink-0"
+                >
+                  Open Dashas &amp; Events →
+                </button>
+              </section>
             </>
+          )}
+
+          {workspaceTab === 'vargas' && (
+            <VargasKarakamshaPanel
+              chart={chart}
+              chartStyle={chartStyle}
+              onChangeChartStyle={setChartStyle}
+              hoveredPlanet={hoveredPlanet}
+              onHoverPlanet={setHoveredPlanet}
+            />
+          )}
+
+          {workspaceTab === 'dashas' && (
+            <DashasEventsPanel
+              chart={chart}
+              yearMode={multiDashaYearMode}
+              onChangeYearMode={setMultiDashaYearMode}
+              taraShift={taraShift}
+              onChangeTaraShift={setTaraShift}
+              kcdVarga={kcdVarga}
+              onChangeKcdVarga={setKcdVarga}
+              eventDate={eventDate}
+              onChangeEventDate={setEventDate}
+              hoveredPlanet={hoveredPlanet}
+              onHoverPlanet={setHoveredPlanet}
+            />
+          )}
+
+          {workspaceTab === 'yogas' && (
+            <YogasDoshasPanel
+              chart={chart}
+              yogaResult={yogaResult}
+              hoveredPlanet={hoveredPlanet}
+              onHoverPlanet={setHoveredPlanet}
+            />
           )}
 
           {workspaceTab === 'shadbala' && (
@@ -1029,7 +1119,7 @@ export default function App() {
       <footer className="border-t border-[#18202D] mt-10">
         <div className="max-w-[1440px] mx-auto px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3 text-xs text-[#6B778B]">
           <span>
-            Kundalee Next v0.7b · Offline-First Surya Siddhanta Engine · 100% Client-Side
+            Kundalee Next v0.9 · Offline-First Surya Siddhanta Engine · 100% Client-Side
           </span>
           <span className="font-mono tabular-nums">
             Epoch: Kaliyuga (18 Feb 3102 BCE · 75°46&apos;E Lanka Meridian)
