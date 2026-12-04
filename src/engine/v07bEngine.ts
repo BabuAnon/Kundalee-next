@@ -792,11 +792,11 @@ export function computePlanetaryAvasthas(
     const band = Math.min(4, Math.floor(p.degreeInSign / 6));
     const baladi = isOddSign ? BALADI_ODD[band] : BALADI_EVEN[band];
 
-    // Jagradadi from dignity (baseCode: 1=Exalted, 2=Moolatrikona, 3=Own, 4=Adhimitra, 5=Mitra, 6=Sama, 7=Shatru, 8=Adhishatru, 9=Debilitated)
+    // Jagradadi from dignity (Vinay Jha 9-to-1 scale: 9=Exalted, 8=Moolatrikona, 7=Own, 6=Adhimitra, 5=Mitra, 4=Sama, 3=Shatru, 2=Adhishatru, 1=Debilitated)
     let jagradadi: JagradadiAvastha;
-    if (u.baseCode <= 3) {
+    if (u.baseCode >= 7) {
       jagradadi = 'Jagrat';
-    } else if (u.baseCode <= 6) {
+    } else if (u.baseCode >= 4) {
       jagradadi = 'Swapna';
     } else {
       jagradadi = 'Sushupta';
@@ -814,19 +814,19 @@ export function computePlanetaryAvasthas(
     let deeptadi: DeeptadiAvastha;
     if (u.isCombust) {
       deeptadi = 'Kopita';
-    } else if (u.baseCode === 1) {
+    } else if (u.baseCode === 9) {
       deeptadi = 'Deepta';
-    } else if (u.baseCode === 2 || u.baseCode === 3) {
+    } else if (u.baseCode === 8 || u.baseCode === 7) {
       deeptadi = 'Swastha';
-    } else if (u.baseCode === 9 || u.baseCode === 8) {
+    } else if (u.baseCode <= 2) {
       deeptadi = 'Khala';
     } else if (conjunctMalefic && !maleficSet.has(p.id)) {
       deeptadi = 'Vikala';
-    } else if (u.baseCode === 4) {
+    } else if (u.baseCode === 6) {
       deeptadi = 'Pramudita';
     } else if (u.baseCode === 5) {
       deeptadi = 'Shanta';
-    } else if (u.baseCode === 6) {
+    } else if (u.baseCode === 4) {
       deeptadi = 'Dina';
     } else {
       deeptadi = conjunctMalefic ? 'Vikala' : 'Dukha';
@@ -1172,7 +1172,7 @@ export function computeClassicalAyu(
     const isVargottama = p.signIndex === d9Sign;
 
     let amsayuMultiplier = 1;
-    if (u.baseCode === 1 || p.isRetrograde) {
+    if (u.baseCode === 9 || p.isRetrograde) {
       amsayuMultiplier = 3;
     } else if (isOwnD1 || isOwnD9 || isOwnD3 || isVargottama) {
       amsayuMultiplier = 2;
@@ -1182,8 +1182,8 @@ export function computeClassicalAyu(
     const haranasApplied: string[] = [];
     let retention = 1.0;
 
-    // (a) Shatrukshetra Harana (-1/3): natural enemy's sign (Mars exempt if retrograde)
-    if (isNaturalEnemySign && !(pid === 'Mars' && p.isRetrograde) && u.baseCode !== 1) {
+    // (a) Shatrukshetra Harana (-1/3): natural enemy's sign (Mars exempt if retrograde, exalted planets exempt)
+    if (isNaturalEnemySign && !(pid === 'Mars' && p.isRetrograde) && u.baseCode !== 9) {
       retention *= 2 / 3;
       haranasApplied.push('Shatrukshetra (−⅓)');
     }

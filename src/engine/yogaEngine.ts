@@ -563,9 +563,9 @@ export function computeParashariYogas(
 
         const hA = houseOf(a);
         const hB = houseOf(b);
-        const allOwned = [...housesOwnedBy[a], ...housesOwnedBy[b]];
-        const hasDusthana = allOwned.some((h) => DUSTHANA_HOUSES.has(h));
-        const hasThird = allOwned.includes(3);
+        const exchangedHouses = [hA, hB];
+        const hasDusthana = exchangedHouses.some((h) => DUSTHANA_HOUSES.has(h));
+        const hasThird = exchangedHouses.includes(3);
 
         let pName = 'Maha Parivartana Yoga';
         let status: YogaStatus = 'Strong';
