@@ -957,7 +957,7 @@ export const MANUAL_SECTIONS: ReadonlyArray<ManualSection> = [
         type: 'list',
         items: [
           'Engine Power vs. Direction: Shadbala and Bhavabala measure magnitude (horsepower), NOT beneficence! A 145% Subal functional malefic (6L/11L) delivers powerful obstacles; a 145% Subal 9L/10L delivers commanding success. A weak (< 100% Subal) functional benefic has good intentions but struggles to execute without external support.',
-          'Ishta vs. Kashta Ratio (Delivery Smoothness): When Ishta > Kashta (e.g., Moon 48.94 vs 11.06), the planet delivers its promised results smoothly, comfortably, and with minimal friction. When Kashta >> Ishta (e.g., Sun 10.81 vs 49.19), even positive achievements come through toil, anxiety, or painful sacrifice.',
+          'Ishta vs. Kashta Ratio (Delivery Smoothness): When Ishta > Kashta (e.g., Moon 43.46 vs 16.54), the planet delivers its promised results smoothly, comfortably, and with minimal friction. When Kashta >> Ishta (e.g., Sun 19.17 vs 40.83), even positive achievements come through toil, anxiety, or painful sacrifice.',
           'Phalit.exe Rashmiphal-Sanskaar Multipliers: Uchcha = ×3, Mooltrikona = ×2, Svagrihi = ×1.5, Adhimitra = ×1.33, Mitra = ×1.2, Sama = ×1, Shatru = ×0.5, Adhishatru = ×0.4, and Combust (Asta) = ×0 EXCEPT Mercury and Venus (which retain their full dignity multiplier even when combust).',
         ],
       },
@@ -1640,7 +1640,7 @@ export const MANUAL_SECTIONS: ReadonlyArray<ManualSection> = [
           ],
           [
             'Deeptadi (A31_Avasthaadi)',
-            'Su Deena · Mo Deepta · Ma Shaanta · Me Shaanta · Ju Shaanta · Ve Pramudita · Sa Deena · Ra Duhkhita · Ke Deena.',
+            'Su/Sa: Deena, Vikala, Khala · Mo: Deepta, Duhkhita · Ma/Ju: Shaanta · Me: Shaanta, Vikala, Khala, Kopee · Ve: Pramudita, Vikala, Khala, Kopee · Ra: Duhkhita · Ke: Deena.',
           ],
           [
             'Varga Deities (Ancient + Arsha)',
@@ -1656,7 +1656,7 @@ export const MANUAL_SECTIONS: ReadonlyArray<ManualSection> = [
           ],
           [
             'Divisional Ashtakavarga & Sudarshana',
-            'D1 & D9 SAV = 337 bindus exact · 3-Ring Sudarshana synchronized across D1–D60, AL (Taurus), and KL.',
+            'D1 & D9 SAV = 337 bindus exact · D9 Trikona Shodhana = 94 · Ekadhipatya Shodhana = 76 · 3-Ring Sudarshana synchronized across D1–D60, AL (Taurus), and KL.',
           ],
           [
             'Badhaka, Argala & Rajayoga',
