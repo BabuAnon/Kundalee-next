@@ -7,6 +7,7 @@ import { DashasEventsPanel } from './components/DashasEventsPanel';
 import { DeepAnalysisPanel } from './components/DeepAnalysisPanel';
 import { DrishtiMatrixCard } from './components/DrishtiMatrixCard';
 import { GocharSbcSudarshanaPanel } from './components/GocharSbcSudarshanaPanel';
+import { MelapakaPanel } from './components/MelapakaPanel';
 import { HeaderPWAControls } from './components/PWAControls';
 import { PlanetaryTable } from './components/PlanetaryTable';
 import { SavedChartsDrawer } from './components/SavedChartsDrawer';
@@ -69,7 +70,8 @@ type WorkspaceTab =
   | 'upagraha'
   | 'gochar'
   | 'varshaphala'
-  | 'deep';
+  | 'deep'
+  | 'matching';
 
 const WORKSPACE_TABS: ReadonlyArray<{
   id: WorkspaceTab;
@@ -110,7 +112,13 @@ const WORKSPACE_TABS: ReadonlyArray<{
     navLabel: 'Varsha & Panc',
     subtitle: 'VPC·MPC·PPC, A73 & Panc01',
   },
-  { id: 'deep', label: 'Deep Analysis', navLabel: 'Deep', subtitle: 'Arudha, Rashmi, Sambandh & Devatas' },
+  { id: 'deep', label: 'Deep Analysis', navLabel: 'Deep', subtitle: 'Arudha, Rashmi, Argala & Rajayoga' },
+  {
+    id: 'matching',
+    label: 'Chart Matching (Melapaka)',
+    navLabel: 'Matching',
+    subtitle: '360° Melapaka Chakra & 36-Pt Guna',
+  },
 ];
 
 export default function App() {
@@ -461,11 +469,11 @@ export default function App() {
 
         {/* Right Main Workspace */}
         <main className="flex-1 min-w-0 w-full space-y-6">
-          {/* Primary 9-Pillar Pure Vinay Jha Workspace Tab Switcher */}
+          {/* Primary 10-Pillar Pure Vinay Jha Workspace Tab Switcher */}
           <div
             role="tablist"
             aria-label="Kundalee analytical modules"
-            className="bg-[#11161F] border border-[#222B3A] rounded-lg p-1.5 grid grid-cols-2 sm:grid-cols-3 gap-1.5"
+            className="bg-[#11161F] border border-[#222B3A] rounded-lg p-1.5 grid grid-cols-2 sm:grid-cols-5 gap-1.5"
           >
             {WORKSPACE_TABS.map((tab) => {
               const active = workspaceTab === tab.id;
@@ -1078,6 +1086,17 @@ export default function App() {
               onHoverPlanet={setHoveredPlanet}
             />
           )}
+
+          {workspaceTab === 'matching' && (
+            <MelapakaPanel
+              natalChart={chart}
+              config={config}
+              savedCharts={savedCharts}
+              activeChartId={activeChartId}
+              hoveredPlanet={hoveredPlanet}
+              onHoverPlanet={setHoveredPlanet}
+            />
+          )}
         </main>
       </div>
 
@@ -1085,7 +1104,7 @@ export default function App() {
       <footer className="border-t border-[#18202D] mt-10">
         <div className="max-w-[1440px] mx-auto px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3 text-xs text-[#6B778B]">
           <span>
-            Kundalee Next v1.5 · Pure Vinay Jha (Phalit.exe v9.6.3) · Offline-First Surya Siddhanta Engine
+            Kundalee Next v1.7 · Pure Vinay Jha (Phalit.exe v9.6.3) · Offline-First Surya Siddhanta Engine
           </span>
           <span className="font-mono tabular-nums">
             Epoch: Kaliyuga (18 Feb 3102 BCE · 75°40&apos;30&Prime;E Lanka Meridian)

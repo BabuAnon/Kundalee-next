@@ -2,9 +2,21 @@ import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
 
+// Capture early beforeinstallprompt before React mounts so Install App button never misses it
+declare global {
+  interface Window {
+    __kundaleeDeferredInstallPrompt?: Event | null;
+  }
+}
+
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  window.__kundaleeDeferredInstallPrompt = e;
+});
+
 createRoot(document.getElementById('root')!).render(<App />);
 
-// Register Cache-First Service Worker for 100% Offline-First PWA execution
+// Register Cache-First Service Worker for 100% Offline-First PWA execution (GitHub Pages subpath safe)
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     navigator.serviceWorker

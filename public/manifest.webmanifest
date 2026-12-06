@@ -2,44 +2,38 @@
   "id": "./",
   "name": "Kundalee Next",
   "short_name": "Kundalee",
-  "description": "100% offline-first Surya Siddhanta Vedic astrology workstation with Shodashvarga charts, Sripati Bhava Chalita, Chara Karakas, and Vimshottari Dasha.",
+  "description": "100% offline-first Surya Siddhanta Vedic astrology workstation with Shodashvarga charts, Sripati Bhava Chalita, Chara Karakas, Vimshottari Dasha, Melapaka Chakra, and Argala.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#0B0E14",
-  "theme_color": "#0B0E14",
+  "background_color": "#0b0f19",
+  "theme_color": "#0b0f19",
   "categories": ["utilities", "education", "reference"],
   "icons": [
-    {
-      "src": "./icon-192.svg",
-      "sizes": "192x192",
-      "type": "image/svg+xml",
-      "purpose": "any"
-    },
-    {
-      "src": "./icon-512.svg",
-      "sizes": "512x512",
-      "type": "image/svg+xml",
-      "purpose": "any"
-    },
-    {
-      "src": "./icon-maskable.svg",
-      "sizes": "512x512",
-      "type": "image/svg+xml",
-      "purpose": "maskable"
-    },
     {
       "src": "./pwa-192x192.png",
       "sizes": "192x192",
       "type": "image/png",
-      "purpose": "any"
+      "purpose": "any maskable"
     },
     {
       "src": "./pwa-512x512.png",
       "sizes": "512x512",
       "type": "image/png",
-      "purpose": "any"
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icon-192.svg",
+      "sizes": "192x192",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icon-512.svg",
+      "sizes": "512x512",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
     }
   ]
 }

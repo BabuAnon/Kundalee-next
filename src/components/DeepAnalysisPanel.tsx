@@ -1,9 +1,15 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   AdvancedKundaleeResult,
   DEVATA_VARGA_IDS,
   DevataVargaId,
 } from '../engine/advancedKundalee';
+import {
+  ArgalaNetStatus,
+  ArgalaReferenceKey,
+  computeArgalaForReference,
+  computeBadhakaAndRajayoga,
+} from '../engine/argalaRajayogaEngine';
 import { AprakashGrahaPosition, UchchadiInfo } from '../engine/kundaleeAnalysis';
 import {
   computeDetailedArudhaPositions,
@@ -31,6 +37,50 @@ const PRIMARY_DEVATA_VARGAS: ReadonlySet<DevataVargaId> = new Set([
   'D60',
 ]);
 
+const HOUSE_REF_KEYS: ReadonlyArray<ArgalaReferenceKey> = [
+  'H1',
+  'H2',
+  'H3',
+  'H4',
+  'H5',
+  'H6',
+  'H7',
+  'H8',
+  'H9',
+  'H10',
+  'H11',
+  'H12',
+];
+
+const PLANET_REF_KEYS: ReadonlyArray<PlanetId> = [
+  'Sun',
+  'Moon',
+  'Mars',
+  'Mercury',
+  'Jupiter',
+  'Venus',
+  'Saturn',
+  'Rahu',
+  'Ketu',
+];
+
+function getArgalaStatusTextClass(status: ArgalaNetStatus): string {
+  switch (status) {
+    case 'Unobstructed':
+    case 'Prevailing':
+      return 'text-emerald-400 font-semibold';
+    case 'Viparita Argala':
+      return 'text-[#F2D184] font-semibold';
+    case 'Obstructed':
+      return 'text-rose-400 font-medium';
+    case 'Balanced':
+      return 'text-amber-300 font-medium';
+    case 'Inactive':
+    default:
+      return 'text-[#6E7A8D]';
+  }
+}
+
 export const DeepAnalysisPanel: React.FC<DeepAnalysisPanelProps> = ({
   chart,
   advanced,
@@ -42,6 +92,7 @@ export const DeepAnalysisPanel: React.FC<DeepAnalysisPanelProps> = ({
   const { devataRows, vargottamaPushkara, sambandh } = advanced;
   const highlightedBodies = vargottamaPushkara.filter((v) => v.hasAnyHighlight);
   const { gulika, pranapada } = chart.specialLagnas;
+  const [argalaRef, setArgalaRef] = useState<ArgalaReferenceKey>('H1');
 
   const detailedArudhas = useMemo(
     () => computeDetailedArudhaPositions(chart),
@@ -50,6 +101,14 @@ export const DeepAnalysisPanel: React.FC<DeepAnalysisPanelProps> = ({
   const grahaRashmi = useMemo(
     () => computeGrahaRashmi(chart, uchchadi),
     [chart, uchchadi]
+  );
+  const argalaAnalysis = useMemo(
+    () => computeArgalaForReference(chart, argalaRef),
+    [chart, argalaRef]
+  );
+  const badhakaRajayoga = useMemo(
+    () => computeBadhakaAndRajayoga(chart),
+    [chart]
   );
 
   const hoverBody = (id: 'Lagna' | PlanetId | null) => {
@@ -247,8 +306,8 @@ export const DeepAnalysisPanel: React.FC<DeepAnalysisPanelProps> = ({
 
       {/* Row 2: 12 Bhava Arudha Positions (Show → Arudha positions) & Graha Rashmi (Show → Rays) */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
-        {/* 12 Bhava Arudhas Table (7 cols) */}
-        <section className="xl:col-span-7 bg-[#11161F] border border-[#222B3A] rounded-lg overflow-hidden">
+        {/* 12 Bhava Arudhas Table (6 cols) */}
+        <section className="xl:col-span-6 bg-[#11161F] border border-[#222B3A] rounded-lg overflow-hidden">
           <div className="px-5 py-3.5 border-b border-[#1E2634] flex flex-wrap items-baseline justify-between gap-2">
             <div>
               <h2 className="font-serif text-lg font-semibold text-[#F2ECE0] tracking-wide">
@@ -388,19 +447,19 @@ export const DeepAnalysisPanel: React.FC<DeepAnalysisPanelProps> = ({
           </div>
         </section>
 
-        {/* Graha Rashmi / Planetary Rays Table (Show → Rays, 5 cols) */}
-        <section className="xl:col-span-5 bg-[#11161F] border border-[#222B3A] rounded-lg overflow-hidden">
+        {/* Graha Rashmi Table (Show → Rays — Phalit.exe RASHMI, 6 cols) */}
+        <section className="xl:col-span-6 bg-[#11161F] border border-[#222B3A] rounded-lg overflow-hidden">
           <div className="px-5 py-3.5 border-b border-[#1E2634] flex flex-wrap items-baseline justify-between gap-2">
             <div>
               <h2 className="font-serif text-lg font-semibold text-[#F2ECE0] tracking-wide">
-                Graha Rashmi (Planetary Rays)
+                Graha Rashmi (Phalit.exe RASHMI)
               </h2>
               <p className="text-xs text-[#8994A7] mt-0.5">
-                Classical BPHS arc from Neecha (0) to Uchcha (Max: Su 10, Mo 9, Ma 5, Me 5, Ju 7, Ve 8, Sa 5)
+                Ishta · Kashta (60 − Ishta) · Shubharashmi (×7.5, max 60) · Uchchabala × Rashmiphal-Sanskaar
               </p>
             </div>
             <span className="font-mono tabular-nums text-xs text-[#F2D184] shrink-0">
-              Total: {grahaRashmi.totalNetRashmi.toFixed(2)}
+              Total Rashmiphala: {grahaRashmi.totalRashmiphala.toFixed(2)}
             </span>
           </div>
 
@@ -411,20 +470,37 @@ export const DeepAnalysisPanel: React.FC<DeepAnalysisPanelProps> = ({
                   <th className="py-2 pl-4 pr-2 sticky left-0 z-10 bg-[#0D1118] border-r border-[#1A212E] whitespace-nowrap">
                     Graha
                   </th>
-                  <th className="py-2 px-2 text-right whitespace-nowrap">Max</th>
                   <th className="py-2 px-2 text-right whitespace-nowrap">
-                    Neecha Arc
+                    Ishta
                   </th>
-                  <th className="py-2 px-2 text-right whitespace-nowrap">Base</th>
-                  <th className="py-2 px-2 whitespace-nowrap">Modifier</th>
-                  <th className="py-2 pl-2 pr-4 text-right whitespace-nowrap">
-                    Net Rays
+                  <th className="py-2 px-2 text-right whitespace-nowrap">
+                    Kashta
+                  </th>
+                  <th
+                    className="py-2 px-2 text-right whitespace-nowrap"
+                    title="Shubharashmi scaled × 7.5 (max 60)"
+                  >
+                    Shubharashmi
+                  </th>
+                  <th
+                    className="py-2 px-2 text-right whitespace-nowrap"
+                    title="Uchchabala (max 60 Virupas)"
+                  >
+                    Uchchabala
+                  </th>
+                  <th className="py-2 px-2 whitespace-nowrap">Sanskaara</th>
+                  <th
+                    className="py-2 pl-2 pr-4 text-right whitespace-nowrap"
+                    title="Uchchabala × Sanskaara"
+                  >
+                    Rashmiphala
                   </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#1A212E]">
                 {grahaRashmi.rows.map((r) => {
                   const isHovered = hoveredPlanet === r.planetId;
+                  const isZeroedCombust = r.sanskaara === 0;
                   return (
                     <tr
                       key={r.planetId}
@@ -448,41 +524,58 @@ export const DeepAnalysisPanel: React.FC<DeepAnalysisPanelProps> = ({
                           {r.planetId}
                         </span>
                       </td>
-                      <td className="py-2 px-2 text-right font-mono tabular-nums text-[#8D97A7]">
-                        {r.maxRays}
-                      </td>
-                      <td className="py-2 px-2 text-right font-mono tabular-nums text-[#C8D0DC] whitespace-nowrap">
-                        {r.arcFromNeechaDeg.toFixed(1)}°
+                      <td className="py-2 px-2 text-right font-mono tabular-nums text-emerald-300/90">
+                        {r.ishta.toFixed(2)}
                       </td>
                       <td className="py-2 px-2 text-right font-mono tabular-nums text-[#9DA6B5]">
-                        {r.baseRashmi.toFixed(2)}
+                        {r.kashta.toFixed(2)}
                       </td>
-                      <td className="py-2 px-2 whitespace-nowrap text-[11px]">
+                      <td
+                        className="py-2 px-2 text-right font-mono tabular-nums text-[#C8D0DC]"
+                        title={`Raw Shubharashmi: ${r.shubharashmiRays.toFixed(2)} / 8 rays (× 7.5 = ${r.shubharashmi.toFixed(2)})`}
+                      >
+                        {r.shubharashmi.toFixed(2)}
+                      </td>
+                      <td className="py-2 px-2 text-right font-mono tabular-nums text-[#EAE4D7]">
+                        {r.uchchabala.toFixed(2)}
+                      </td>
+                      <td
+                        className="py-2 px-2 whitespace-nowrap text-[11px]"
+                        title={
+                          r.isCombustExempt
+                            ? `${r.sanskaaraLabel} (×${r.sanskaara}) — Combust ${r.planetId} exempt from zeroing`
+                            : `${r.sanskaaraLabel} (×${r.sanskaara})`
+                        }
+                      >
                         <span
-                          className={
-                            r.isCombust
-                              ? 'text-rose-400 font-medium'
-                              : r.modifierMultiplier > 1
+                          className={`font-mono tabular-nums mr-1 ${
+                            isZeroedCombust
+                              ? 'text-rose-400 font-semibold'
+                              : r.sanskaara > 1
                                 ? 'text-emerald-300'
-                                : r.modifierMultiplier < 1
+                                : r.sanskaara < 1
                                   ? 'text-amber-300'
-                                  : 'text-[#8994A7]'
-                          }
+                                  : 'text-[#C8D0DC]'
+                          }`}
                         >
-                          {r.modifierNotes.join(', ')}
+                          ×{r.sanskaara}
+                        </span>
+                        <span className="text-[#8994A7]">
+                          {r.sanskaaraLabel}
+                          {r.isCombustExempt ? ' · Asta*' : ''}
                         </span>
                       </td>
                       <td className="py-2 pl-2 pr-4 text-right font-mono tabular-nums font-semibold">
                         <span
                           className={
-                            r.isCombust
+                            isZeroedCombust
                               ? 'text-rose-400'
-                              : r.netRashmi >= r.maxRays * 0.7
+                              : r.rashmiphala >= 60
                                 ? 'text-emerald-300'
                                 : 'text-[#F2D184]'
                           }
                         >
-                          {r.netRashmi.toFixed(2)}
+                          {r.rashmiphala.toFixed(2)}
                         </span>
                       </td>
                     </tr>
@@ -492,26 +585,401 @@ export const DeepAnalysisPanel: React.FC<DeepAnalysisPanelProps> = ({
               <tfoot>
                 <tr className="bg-[#0D1118] border-t border-[#222B3A]">
                   <td className="py-2.5 pl-4 pr-2 sticky left-0 z-10 bg-[#0D1118] border-r border-[#1A212E] font-semibold text-[#F2ECE0] whitespace-nowrap">
-                    Total Chart Rashmi
+                    Total (Sun–Sat)
                   </td>
-                  <td className="py-2.5 px-2 text-right font-mono tabular-nums text-[#8D97A7]">
-                    {grahaRashmi.maxPossibleBase}
+                  <td className="py-2.5 px-2 text-right font-mono tabular-nums text-emerald-300/90">
+                    {grahaRashmi.totalIshta.toFixed(2)}
                   </td>
-                  <td className="py-2.5 px-2 text-right font-mono text-[#6E7A8D]">
-                    —
+                  <td className="py-2.5 px-2 text-right font-mono tabular-nums text-[#9DA6B5]">
+                    {grahaRashmi.totalKashta.toFixed(2)}
                   </td>
                   <td className="py-2.5 px-2 text-right font-mono tabular-nums text-[#C8D0DC]">
-                    {grahaRashmi.totalBaseRashmi.toFixed(2)}
+                    {grahaRashmi.totalShubharashmi.toFixed(2)}
                   </td>
-                  <td className="py-2.5 px-2 text-[11px] text-[#9DA6B5] whitespace-nowrap">
-                    {grahaRashmi.classicalGrade}
+                  <td className="py-2.5 px-2 text-right font-mono tabular-nums text-[#EAE4D7]">
+                    {grahaRashmi.totalUchchabala.toFixed(2)}
+                  </td>
+                  <td className="py-2.5 px-2 text-[10.5px] text-[#7D889B] whitespace-nowrap">
+                    *Me/Ve exempt
                   </td>
                   <td className="py-2.5 pl-2 pr-4 text-right font-mono tabular-nums font-semibold text-[#F2D184]">
-                    {grahaRashmi.totalNetRashmi.toFixed(2)}
+                    {grahaRashmi.totalRashmiphala.toFixed(2)}
                   </td>
                 </tr>
               </tfoot>
             </table>
+          </div>
+        </section>
+      </div>
+
+      {/* Row 2B: Argala & Virodhargala Calculator + Badhaka & Kendresh–Trikonesh Rajayoga */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+        {/* 1. Argala & Virodhargala Calculator (6 cols) */}
+        <section className="xl:col-span-6 bg-[#11161F] border border-[#222B3A] rounded-lg overflow-hidden">
+          <div className="px-5 py-3.5 border-b border-[#1E2634] flex flex-wrap items-baseline justify-between gap-2">
+            <div>
+              <h2 className="font-serif text-lg font-semibold text-[#F2ECE0] tracking-wide">
+                Argala &amp; Virodhargala Calculator
+              </h2>
+              <p className="text-xs text-[#8994A7] mt-0.5">
+                Reference:{' '}
+                <span className="text-[#F2D184] font-medium">
+                  {argalaAnalysis.referenceLabel}
+                </span>{' '}
+                · {argalaAnalysis.prevailingCount} prevailing ·{' '}
+                {argalaAnalysis.obstructedCount} obstructed
+              </p>
+            </div>
+            <span className="text-[11px] text-[#7E899B] font-mono whitespace-nowrap">
+              BPHS Ch. 31
+            </span>
+          </div>
+
+          {/* Reference House (H1–H12) & Graha (Su–Ke) Selector */}
+          <div className="px-4 py-3 border-b border-[#1A2230] bg-[#0D1118] space-y-2">
+            <div className="flex flex-wrap items-center gap-1">
+              <span className="text-[10.5px] text-[#7D889B] mr-1.5 w-11 shrink-0">
+                House
+              </span>
+              {HOUSE_REF_KEYS.map((hk) => {
+                const active = argalaRef === hk;
+                return (
+                  <button
+                    key={hk}
+                    type="button"
+                    onClick={() => setArgalaRef(hk)}
+                    className={`px-2 py-1 text-[11px] font-mono tabular-nums rounded transition-colors whitespace-nowrap ${
+                      active
+                        ? 'bg-[#D4A853]/20 text-[#F2D184] border border-[#D4A853]/50 font-semibold'
+                        : 'text-[#8D98AB] hover:text-[#EAE4D7] border border-transparent hover:bg-[#171E2B]'
+                    }`}
+                  >
+                    {hk}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="flex flex-wrap items-center gap-1">
+              <span className="text-[10.5px] text-[#7D889B] mr-1.5 w-11 shrink-0">
+                Graha
+              </span>
+              {PLANET_REF_KEYS.map((pid) => {
+                const active = argalaRef === pid;
+                return (
+                  <button
+                    key={pid}
+                    type="button"
+                    onClick={() => setArgalaRef(pid)}
+                    onMouseEnter={() => onHoverPlanet(pid)}
+                    onMouseLeave={() => onHoverPlanet(null)}
+                    className={`px-2 py-1 text-[11px] font-mono rounded transition-colors whitespace-nowrap ${
+                      active
+                        ? 'bg-[#D4A853]/20 text-[#F2D184] border border-[#D4A853]/50 font-semibold'
+                        : 'text-[#8D98AB] hover:text-[#EAE4D7] border border-transparent hover:bg-[#171E2B]'
+                    }`}
+                  >
+                    {PLANET_META[pid].abbr}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="overflow-x-auto overscroll-x-contain">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="bg-[#0D1118] border-b border-[#1F2735] text-[11px] text-[#7F8B9E]">
+                  <th className="py-2 pl-4 pr-2 whitespace-nowrap">Argala Pair</th>
+                  <th className="py-2 px-2 whitespace-nowrap">Argala House</th>
+                  <th className="py-2 px-2 whitespace-nowrap">Virodhargala</th>
+                  <th className="py-2 px-2 text-center whitespace-nowrap">Count</th>
+                  <th className="py-2 pl-2 pr-4 text-right whitespace-nowrap">Net Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#1A212E]">
+                {argalaAnalysis.pairs.map((pair) => (
+                  <tr key={pair.id} className="hover:bg-[#171E2B]/60">
+                    <td className="py-2.5 pl-4 pr-2 align-top whitespace-nowrap">
+                      <div className="font-medium text-[#EAE4D7]">{pair.name}</div>
+                      <div className="text-[10.5px] font-mono tabular-nums text-[#7E899B] mt-0.5">
+                        {pair.argalaOffset}th vs {pair.virodhaOffset}th
+                        {pair.polarityLabel !== '—' ? ` · ${pair.polarityLabel}` : ''}
+                      </div>
+                    </td>
+                    <td className="py-2.5 px-2 align-top">
+                      <div className="text-[10.5px] font-mono text-[#8D98AB] mb-0.5">
+                        H{pair.argalaHouseFromLagna} · {pair.argalaSignAbbr}
+                      </div>
+                      {pair.argalaPlanets.length === 0 ? (
+                        <span className="text-[#626E82]">—</span>
+                      ) : (
+                        <div className="flex flex-wrap gap-x-2 gap-y-0.5 font-mono text-[11px]">
+                          {pair.argalaPlanets.map((occ) => (
+                            <span
+                              key={occ.id}
+                              onMouseEnter={() => onHoverPlanet(occ.id)}
+                              onMouseLeave={() => onHoverPlanet(null)}
+                              title={`${occ.id} (${occ.nature})`}
+                              className={`cursor-default ${
+                                hoveredPlanet === occ.id
+                                  ? 'text-[#F5D384] font-semibold'
+                                  : occ.nature === 'Benefic'
+                                    ? 'text-emerald-300'
+                                    : 'text-rose-300'
+                              }`}
+                            >
+                              {occ.abbr}
+                              {occ.isRetrograde ? '(R)' : ''}
+                              <span className="text-[9.5px] opacity-75 ml-0.5">
+                                {occ.nature === 'Benefic' ? 'B' : 'M'}
+                              </span>
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </td>
+                    <td className="py-2.5 px-2 align-top">
+                      <div className="text-[10.5px] font-mono text-[#8D98AB] mb-0.5">
+                        H{pair.virodhaHouseFromLagna} · {pair.virodhaSignAbbr}
+                      </div>
+                      {pair.virodhaPlanets.length === 0 ? (
+                        <span className="text-[#626E82]">—</span>
+                      ) : (
+                        <div className="flex flex-wrap gap-x-2 gap-y-0.5 font-mono text-[11px]">
+                          {pair.virodhaPlanets.map((occ) => (
+                            <span
+                              key={occ.id}
+                              onMouseEnter={() => onHoverPlanet(occ.id)}
+                              onMouseLeave={() => onHoverPlanet(null)}
+                              title={`${occ.id} (${occ.nature})`}
+                              className={`cursor-default ${
+                                hoveredPlanet === occ.id
+                                  ? 'text-[#F5D384] font-semibold'
+                                  : occ.nature === 'Benefic'
+                                    ? 'text-emerald-300'
+                                    : 'text-rose-300'
+                              }`}
+                            >
+                              {occ.abbr}
+                              {occ.isRetrograde ? '(R)' : ''}
+                              <span className="text-[9.5px] opacity-75 ml-0.5">
+                                {occ.nature === 'Benefic' ? 'B' : 'M'}
+                              </span>
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </td>
+                    <td className="py-2.5 px-2 align-top text-center font-mono tabular-nums text-[#C8D0DC] whitespace-nowrap">
+                      {pair.argalaCount} : {pair.virodhaCount}
+                    </td>
+                    <td className="py-2.5 pl-2 pr-4 align-top text-right whitespace-nowrap">
+                      <div className={getArgalaStatusTextClass(pair.status)}>
+                        {pair.status}
+                      </div>
+                      {pair.isViparitaArgala && (
+                        <div className="text-[10px] text-amber-300 mt-0.5">
+                          3+ Malefics in 3rd
+                        </div>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="px-4 py-2 border-t border-[#1A2230] bg-[#0D1118] text-[11px] text-[#7D889B]">
+            <span className="text-emerald-300 font-mono">B</span> Natural Benefic ·{' '}
+            <span className="text-rose-300 font-mono">M</span> Natural Malefic · Viparita Argala triggers when 3+ malefics occupy the 3rd from reference.
+          </div>
+        </section>
+
+        {/* 2. Badhaka & Kendresh–Trikonesh Rajayoga Card (6 cols) */}
+        <section className="xl:col-span-6 bg-[#11161F] border border-[#222B3A] rounded-lg overflow-hidden flex flex-col">
+          <div className="px-5 py-3.5 border-b border-[#1E2634] flex flex-wrap items-baseline justify-between gap-2">
+            <div>
+              <h2 className="font-serif text-lg font-semibold text-[#F2ECE0] tracking-wide">
+                Badhaka &amp; Kendresh–Trikonesh Rajayoga
+              </h2>
+              <p className="text-xs text-[#8994A7] mt-0.5">
+                Lagna Modality Obstruction Lord (Badhakesh) · Yogakaraka &amp; Kendra–Trikona Connections
+              </p>
+            </div>
+            <span className="font-mono tabular-nums text-xs text-[#D4A853] shrink-0">
+              {badhakaRajayoga.rajayoga.connections.length} Rajayogas
+            </span>
+          </div>
+
+          <div className="p-4 sm:p-5 space-y-5">
+            {/* Badhaka Sthana & Badhakesh Readout */}
+            <div className="space-y-2.5">
+              <div className="flex items-baseline justify-between gap-2 border-b border-[#1C2432] pb-1.5">
+                <h3 className="text-xs font-semibold text-[#EAE4D7]">
+                  Badhaka Sthana &amp; Badhakesh
+                </h3>
+                <span className="text-[11px] text-[#8D98AB] font-mono">
+                  {badhakaRajayoga.badhaka.lagnaSignName} ({badhakaRajayoga.badhaka.modality}) → H
+                  {badhakaRajayoga.badhaka.badhakaHouse}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                <div className="bg-[#0D1118] border border-[#1E2634] rounded-md px-3 py-2.5">
+                  <div className="text-[10.5px] text-[#7E899B]">Badhaka House</div>
+                  <div className="font-mono tabular-nums text-[#F2ECE0] font-semibold mt-0.5">
+                    H{badhakaRajayoga.badhaka.badhakaHouse} ·{' '}
+                    {badhakaRajayoga.badhaka.badhakaSignName}
+                  </div>
+                  <div className="text-[10.5px] text-[#8D98AB] mt-0.5">
+                    {badhakaRajayoga.badhaka.modality === 'Movable'
+                      ? 'Movable Lagna (11th)'
+                      : badhakaRajayoga.badhaka.modality === 'Fixed'
+                        ? 'Fixed Lagna (9th)'
+                        : 'Dual Lagna (7th)'}
+                  </div>
+                </div>
+
+                <div
+                  className="bg-[#0D1118] border border-[#1E2634] rounded-md px-3 py-2.5 cursor-default"
+                  onMouseEnter={() =>
+                    onHoverPlanet(badhakaRajayoga.badhaka.badhakesh)
+                  }
+                  onMouseLeave={() => onHoverPlanet(null)}
+                >
+                  <div className="text-[10.5px] text-[#7E899B]">Badhakesh</div>
+                  <div className="font-semibold text-amber-300 mt-0.5">
+                    {badhakaRajayoga.badhaka.badhakesh}
+                    {badhakaRajayoga.badhaka.badhakeshIsRetrograde ? ' (R)' : ''}
+                  </div>
+                  <div className="text-[10.5px] font-mono tabular-nums text-[#9DA6B5] mt-0.5">
+                    In {badhakaRajayoga.badhaka.badhakeshPlacedSignName} · Bhava H
+                    {badhakaRajayoga.badhaka.badhakeshPlacedBhavaHouse}
+                  </div>
+                </div>
+
+                <div className="bg-[#0D1118] border border-[#1E2634] rounded-md px-3 py-2.5">
+                  <div className="text-[10.5px] text-[#7E899B]">
+                    Badhaka Occupants
+                  </div>
+                  <div className="font-mono text-[#EAE4D7] font-medium mt-0.5">
+                    {badhakaRajayoga.badhaka.occupantsInRashi.length === 0 ? (
+                      <span className="text-[#6E7A8D]">None (Unoccupied)</span>
+                    ) : (
+                      badhakaRajayoga.badhaka.occupantsInRashi.map((occ, idx) => (
+                        <span
+                          key={occ.id}
+                          onMouseEnter={() => onHoverPlanet(occ.id)}
+                          onMouseLeave={() => onHoverPlanet(null)}
+                          className={`cursor-default ${
+                            hoveredPlanet === occ.id
+                              ? 'text-[#F5D384]'
+                              : 'text-rose-300'
+                          }`}
+                        >
+                          {idx > 0 ? ', ' : ''}
+                          {occ.abbr}
+                          {occ.isRetrograde ? '(R)' : ''}
+                        </span>
+                      ))
+                    )}
+                  </div>
+                  <div className="text-[10.5px] text-[#7E899B] mt-0.5">
+                    Bhava H{badhakaRajayoga.badhaka.badhakaHouse}:{' '}
+                    {badhakaRajayoga.badhaka.occupantsInBhava.length === 0
+                      ? 'None'
+                      : badhakaRajayoga.badhaka.occupantsInBhava
+                          .map((o) => o.abbr)
+                          .join(', ')}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Kendresh–Trikonesh Rajayoga & Yogakaraka */}
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-[#1C2432] pb-1.5">
+                <h3 className="text-xs font-semibold text-[#EAE4D7]">
+                  Kendresh–Trikonesh Rajayoga
+                </h3>
+                <div className="text-[11px] font-mono text-[#8D98AB]">
+                  {badhakaRajayoga.rajayoga.yogakarakas.length > 0 ? (
+                    <span className="text-emerald-400 font-semibold">
+                      Yogakaraka:{' '}
+                      {badhakaRajayoga.rajayoga.yogakarakas
+                        .map(
+                          (y) =>
+                            `${y.lord} (K${y.kendraHouses.join('/')}+T${y.trikonaHouses.join('/')})`
+                        )
+                        .join(', ')}
+                    </span>
+                  ) : (
+                    <span>
+                      No single Yogakaraka · Lagna Lord {badhakaRajayoga.rajayoga.lagnaLord} (K1/T1)
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {/* Kendra & Trikona Lord Lineup */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-[11.5px]">
+                <div className="bg-[#0D1118] border border-[#1E2634] rounded-md px-3 py-2">
+                  <span className="text-[#7E899B] mr-1.5">Kendra Lords:</span>
+                  <span className="font-mono text-[#EAE4D7]">
+                    {badhakaRajayoga.rajayoga.kendraLords
+                      .map((k) => `H${k.house} ${k.abbr}`)
+                      .join(' · ')}
+                  </span>
+                </div>
+                <div className="bg-[#0D1118] border border-[#1E2634] rounded-md px-3 py-2">
+                  <span className="text-[#7E899B] mr-1.5">Trikona Lords:</span>
+                  <span className="font-mono text-[#EAE4D7]">
+                    {badhakaRajayoga.rajayoga.trikonaLords
+                      .map((t) => `H${t.house} ${t.abbr}`)
+                      .join(' · ')}
+                  </span>
+                </div>
+              </div>
+
+              {/* Active Kendra–Trikona Connections */}
+              {badhakaRajayoga.rajayoga.connections.length === 0 ? (
+                <div className="text-xs text-[#7D889B] bg-[#0D1118] border border-[#1E2634] rounded-md px-3.5 py-3">
+                  No direct Kendra–Trikona lord Conjunction, Mutual Sphuta Drishti, or Parivartana detected in D1.
+                </div>
+              ) : (
+                <div className="divide-y divide-[#1A212E] border border-[#1E2634] rounded-md bg-[#0D1118]">
+                  {badhakaRajayoga.rajayoga.connections.map((conn) => (
+                    <div
+                      key={`${conn.planetA}-${conn.planetB}`}
+                      onMouseEnter={() => onHoverPlanet(conn.planetA)}
+                      onMouseLeave={() => onHoverPlanet(null)}
+                      className="px-3.5 py-2.5 text-xs flex flex-wrap items-baseline justify-between gap-2 hover:bg-[#151C28]/70 transition-colors"
+                    >
+                      <div>
+                        <span className="font-semibold text-[#F2D184]">
+                          {conn.planetA}
+                        </span>{' '}
+                        <span className="font-mono text-[10.5px] text-[#8D98AB]">
+                          ({conn.rolesA})
+                        </span>
+                        <span className="mx-1.5 text-[#6E7A8D]">↔</span>
+                        <span className="font-semibold text-[#F2D184]">
+                          {conn.planetB}
+                        </span>{' '}
+                        <span className="font-mono text-[10.5px] text-[#8D98AB]">
+                          ({conn.rolesB})
+                        </span>
+                        <div className="text-[11px] text-[#9DA6B5] mt-0.5">
+                          {conn.detail}
+                        </div>
+                      </div>
+                      <span className="font-mono text-[10.5px] text-emerald-300 whitespace-nowrap">
+                        {conn.connections.join(' + ')}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         </section>
       </div>

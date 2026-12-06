@@ -8,7 +8,12 @@ interface BeforeInstallPromptEvent extends Event {
 
 export function usePWAStatus() {
   const [deferredPrompt, setDeferredPrompt] =
-    useState<BeforeInstallPromptEvent | null>(null);
+    useState<BeforeInstallPromptEvent | null>(
+      () =>
+        (typeof window !== 'undefined'
+          ? (window.__kundaleeDeferredInstallPrompt as BeforeInstallPromptEvent | null)
+          : null) ?? null
+    );
   const [isInstalled, setIsInstalled] = useState(false);
   const [isIOS, setIsIOS] = useState(false);
   const [isOnline, setIsOnline] = useState(
@@ -36,11 +41,13 @@ export function usePWAStatus() {
 
     const onBeforeInstall = (e: Event) => {
       e.preventDefault();
+      window.__kundaleeDeferredInstallPrompt = e;
       setDeferredPrompt(e as BeforeInstallPromptEvent);
     };
     const onAppInstalled = () => {
       setIsInstalled(true);
       setDeferredPrompt(null);
+      window.__kundaleeDeferredInstallPrompt = null;
     };
     const onOnline = () => setIsOnline(true);
     const onOffline = () => setIsOnline(false);

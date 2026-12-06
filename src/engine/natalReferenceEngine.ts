@@ -17,6 +17,7 @@
  * 100% deterministic client-side TypeScript. Zero AI/external API calls.
  */
 
+import { computeBalaAnalysis } from './balaEngine';
 import {
   ClassicalPlanetId,
   RASHI_LORDS,
@@ -36,7 +37,6 @@ import {
   getNakshatraInfo,
   normalize360,
   positiveMod,
-  shortestAngleDiff,
 } from './suryaSiddhanta';
 import {
   CLASSICAL_SEVEN_IDS,
@@ -187,9 +187,7 @@ const D7_RASA_DEITIES = [
   'Madya',
   'Shuddhajala',
 ] as const;
-const D9_MOVABLE_DEITIES = ['Deva', 'Manushya', 'Rakshasa'] as const;
-const D9_FIXED_DEITIES = ['Rakshasa', 'Manushya', 'Deva'] as const;
-const D9_DUAL_DEITIES = ['Manushya', 'Rakshasa', 'Deva'] as const;
+const D9_DEITIES = ['Deva', 'Manushya', 'Rakshasa'] as const;
 const D10_DIKPALA_DEITIES = [
   'Indra',
   'Agni',
@@ -382,14 +380,9 @@ export function computeVargaDeityCell(
 
     case 'D9': {
       evenReversed = !isOddSign;
+      // effectivePada = isOddSign ? pada : 10 - pada; (effectivePada - 1) === effectiveIdx
       effectiveIdx = isOddSign ? part : 8 - part;
-      const cycle =
-        modality === 0
-          ? D9_MOVABLE_DEITIES
-          : modality === 1
-            ? D9_FIXED_DEITIES
-            : D9_DUAL_DEITIES;
-      deity = cycle[effectiveIdx % 3];
+      deity = D9_DEITIES[effectiveIdx % 3];
       break;
     }
 
@@ -438,18 +431,42 @@ export function computeVargaDeityCell(
 
     case 'D30': {
       evenReversed = !isOddSign;
-      const lord = RASHI_LORDS[v.signIndex];
-      deity =
-        lord === 'Mars'
-          ? 'Agni'
-          : lord === 'Saturn'
-            ? 'Vayu'
-            : lord === 'Jupiter'
-              ? 'Indra'
-              : lord === 'Mercury'
-                ? 'Kubera'
-                : 'Varuna';
-      effectiveIdx = part;
+      const degInSign = norm - rashi * 30;
+      if (isOddSign) {
+        if (degInSign < 5) {
+          deity = 'Agni';
+          effectiveIdx = 0;
+        } else if (degInSign < 10) {
+          deity = 'Vayu';
+          effectiveIdx = 1;
+        } else if (degInSign < 18) {
+          deity = 'Indra';
+          effectiveIdx = 2;
+        } else if (degInSign < 25) {
+          deity = 'Kubera';
+          effectiveIdx = 3;
+        } else {
+          deity = 'Varuna';
+          effectiveIdx = 4;
+        }
+      } else {
+        if (degInSign < 5) {
+          deity = 'Varuna';
+          effectiveIdx = 0;
+        } else if (degInSign < 10) {
+          deity = 'Kubera';
+          effectiveIdx = 1;
+        } else if (degInSign < 18) {
+          deity = 'Indra';
+          effectiveIdx = 2;
+        } else if (degInSign < 25) {
+          deity = 'Vayu';
+          effectiveIdx = 3;
+        } else {
+          deity = 'Agni';
+          effectiveIdx = 4;
+        }
+      }
       break;
     }
 
@@ -774,50 +791,131 @@ export function computeDetailedArudhaPositions(
 }
 
 // ============================================================================
-// 4. GRAHA RASHMI / PLANETARY RAYS (Show → Rays)
+// 4. GRAHA RASHMI — EXACT PHALIT.EXE RASHMI TABLE (Show → Rays)
 // ============================================================================
-
-interface RashmiSpec {
-  maxRays: number;
-  uchchaLon: number; // Deep exaltation longitude (0..360°)
-  neechaLon: number; // Deep debilitation longitude (0..360°)
-  exaltSign: number;
-  debilSign: number;
-}
-
-const BPHS_RASHMI_SPECS: Record<ClassicalPlanetId, RashmiSpec> = {
-  Sun: { maxRays: 10, uchchaLon: 10, neechaLon: 190, exaltSign: 0, debilSign: 6 },
-  Moon: { maxRays: 9, uchchaLon: 33, neechaLon: 213, exaltSign: 1, debilSign: 7 },
-  Mars: { maxRays: 5, uchchaLon: 298, neechaLon: 118, exaltSign: 9, debilSign: 3 },
-  Mercury: { maxRays: 5, uchchaLon: 165, neechaLon: 345, exaltSign: 5, debilSign: 11 },
-  Jupiter: { maxRays: 7, uchchaLon: 95, neechaLon: 275, exaltSign: 3, debilSign: 9 },
-  Venus: { maxRays: 8, uchchaLon: 357, neechaLon: 177, exaltSign: 11, debilSign: 5 },
-  Saturn: { maxRays: 5, uchchaLon: 200, neechaLon: 20, exaltSign: 6, debilSign: 0 },
-};
 
 export interface GrahaRashmiRow {
   planetId: ClassicalPlanetId;
   abbr: string;
   signName: string;
   degreeInSign: number;
-  maxRays: number;
-  neechaLon: number;
-  arcFromNeechaDeg: number; // 0..180°
-  baseRashmi: number; // Linear (arc / 180) * maxRays
-  modifierMultiplier: number;
-  modifierNotes: string[];
-  netRashmi: number;
+  /** Ishta Phala (max 60 Virupas) from Shadbala */
+  ishta: number;
+  /** Kashta = 60 - Ishta (max 60) */
+  kashta: number;
+  /** Shubharashmi scaled × 7.5 (max 60 Virupas = (uRay + cRay) / 2) */
+  shubharashmi: number;
+  /** Raw Shubharashmi in 0..8 rays (shubharashmi / 7.5) */
+  shubharashmiRays: number;
+  /** Uchchabala (max 60 Virupas) */
+  uchchabala: number;
+  /** Rashmiphal-Sanskaar multiplier (3, 2, 1.5, 1.33, 1.2, 1, 0.5, 0.4, or 0 if combust except Me/Ve) */
+  sanskaara: number;
+  /** Sanskrit dignity/sanskaara label */
+  sanskaaraLabel: string;
+  /** Rashmiphala = Uchchabala × Sanskaara */
+  rashmiphala: number;
   isCombust: boolean;
-  isRetrograde: boolean;
-  isExaltedSign: boolean;
+  /** True when Mercury or Venus is combust and exempt from zeroing */
+  isCombustExempt: boolean;
 }
 
 export interface GrahaRashmiResult {
   rows: GrahaRashmiRow[];
-  maxPossibleBase: number; // 49
-  totalBaseRashmi: number;
-  totalNetRashmi: number;
-  classicalGrade: string;
+  totalIshta: number;
+  totalKashta: number;
+  totalShubharashmi: number;
+  totalUchchabala: number;
+  totalRashmiphala: number;
+}
+
+function resolveRashmiSanskaara(
+  pid: ClassicalPlanetId,
+  uch: UchchadiInfo
+): { multiplier: number; label: string; isCombustExempt: boolean } {
+  const isCombust = Boolean(uch?.isCombust);
+  const isMeOrVe = pid === 'Mercury' || pid === 'Venus';
+
+  // Phalit.exe rule: 0 for combust planets EXCEPT Mercury and Venus
+  if (isCombust && !isMeOrVe) {
+    return {
+      multiplier: 0,
+      label: 'Asta (×0)',
+      isCombustExempt: false,
+    };
+  }
+
+  let multiplier = 1;
+  let label = 'Sama';
+
+  switch (uch.baseCode) {
+    case 9:
+      multiplier = 3;
+      label = 'Uchcha';
+      break;
+    case 8:
+      multiplier = 2;
+      label = 'Mooltrikona';
+      break;
+    case 7:
+      multiplier = 1.5;
+      label = 'Svagrihi';
+      break;
+    case 6:
+      multiplier = 1.33;
+      label = 'Adhimitra';
+      break;
+    case 5:
+      multiplier = 1.2;
+      label = 'Mitra';
+      break;
+    case 4:
+      multiplier = 1;
+      label = 'Sama';
+      break;
+    case 3:
+      multiplier = 0.5;
+      label = 'Shatru';
+      break;
+    case 2:
+      multiplier = 0.4;
+      label = 'Adhishatru';
+      break;
+    case 1:
+    default: {
+      // Debilitated sign: derive from Panchadha Maitri with sign lord
+      switch (uch.friendshipWithLord) {
+        case 'Adhimitra':
+          multiplier = 1.33;
+          label = 'Adhimitra';
+          break;
+        case 'Mitra':
+          multiplier = 1.2;
+          label = 'Mitra';
+          break;
+        case 'Sama':
+          multiplier = 1;
+          label = 'Sama';
+          break;
+        case 'Shatru':
+          multiplier = 0.5;
+          label = 'Shatru';
+          break;
+        case 'Adhishatru':
+        default:
+          multiplier = 0.4;
+          label = 'Adhishatru';
+          break;
+      }
+      break;
+    }
+  }
+
+  return {
+    multiplier,
+    label,
+    isCombustExempt: isCombust && isMeOrVe,
+  };
 }
 
 export function computeGrahaRashmi(
@@ -825,86 +923,70 @@ export function computeGrahaRashmi(
   uchchadiMap?: Record<PlanetId, UchchadiInfo>
 ): GrahaRashmiResult {
   const uchMap = uchchadiMap ?? computeUchchadiMap(chart.planets);
+  const bala = computeBalaAnalysis(chart);
+  const balaById = Object.fromEntries(
+    bala.planets.map((b) => [b.planetId, b])
+  ) as Record<ClassicalPlanetId, (typeof bala.planets)[number]>;
+
   const rows: GrahaRashmiRow[] = [];
-  let totalBaseRashmi = 0;
-  let totalNetRashmi = 0;
+  let totalIshta = 0;
+  let totalKashta = 0;
+  let totalShubharashmi = 0;
+  let totalUchchabala = 0;
+  let totalRashmiphala = 0;
 
   for (const pid of CLASSICAL_SEVEN_IDS) {
     const p = chart.planets.find((pl) => pl.id === pid)!;
-    const spec = BPHS_RASHMI_SPECS[pid];
     const uch = uchMap[pid];
+    const b = balaById[pid];
 
-    const arcFromNeechaDeg = Math.abs(shortestAngleDiff(p.longitude, spec.neechaLon));
-    const baseRashmi = (arcFromNeechaDeg / 180) * spec.maxRays;
+    const uchchabala = Math.max(0, Math.min(60, b.sthana.uchcha));
+    const cRay = Math.max(
+      0,
+      Math.min(60, pid === 'Sun' ? b.kala.ayanaBase : b.cheshtaRaw)
+    );
+    const ishta = Math.max(0, Math.min(60, b.ishtaPhala));
+    const kashta = Math.max(0, 60 - ishta);
 
-    const isCombust = Boolean(uch?.isCombust);
-    const isRetrograde = p.isRetrograde;
-    const isExaltedSign = p.signIndex === spec.exaltSign;
-    const isDebilSign = p.signIndex === spec.debilSign;
-    const isEnemySign =
-      !isExaltedSign && !isDebilSign && (uch.baseCode === 3 || uch.baseCode === 2);
+    // Classical BPHS Shubharashmi (0..8) = (uRay/7.5 + cRay/7.5) / 2; scaled × 7.5 (max 60) = (uRay + cRay) / 2
+    const shubharashmi = (uchchabala + cRay) / 2;
+    const shubharashmiRays = shubharashmi / 7.5;
 
-    let modifierMultiplier = 1.0;
-    const modifierNotes: string[] = [];
+    const { multiplier: sanskaara, label: sanskaaraLabel, isCombustExempt } =
+      resolveRashmiSanskaara(pid, uch);
+    const rashmiphala = uchchabala * sanskaara;
 
-    if (isCombust) {
-      modifierMultiplier = 0;
-      modifierNotes.push('Asta (Combust ×0)');
-    } else {
-      if (isExaltedSign || isRetrograde) {
-        modifierMultiplier *= 9 / 8; // +1/8 classical Uchcha/Vakri enhancement
-        modifierNotes.push(
-          isExaltedSign && isRetrograde
-            ? 'Uchcha & Vakri (+1/8)'
-            : isExaltedSign
-              ? 'Uchcha Sign (+1/8)'
-              : 'Vakri (+1/8)'
-        );
-      } else if (isDebilSign) {
-        modifierMultiplier *= 7 / 8; // -1/8 Neecha sign reduction
-        modifierNotes.push('Neecha Sign (−1/8)');
-      } else if (isEnemySign) {
-        modifierMultiplier *= 15 / 16; // -1/16 Shatru sign reduction
-        modifierNotes.push('Shatru Sign (−1/16)');
-      } else {
-        modifierNotes.push('Standard (×1)');
-      }
-    }
-
-    const netRashmi = Math.min(spec.maxRays * 1.125, baseRashmi * modifierMultiplier);
-    totalBaseRashmi += baseRashmi;
-    totalNetRashmi += netRashmi;
+    totalIshta += ishta;
+    totalKashta += kashta;
+    totalShubharashmi += shubharashmi;
+    totalUchchabala += uchchabala;
+    totalRashmiphala += rashmiphala;
 
     rows.push({
       planetId: pid,
       abbr: p.abbr,
       signName: p.signName,
       degreeInSign: p.degreeInSign,
-      maxRays: spec.maxRays,
-      neechaLon: spec.neechaLon,
-      arcFromNeechaDeg,
-      baseRashmi,
-      modifierMultiplier,
-      modifierNotes,
-      netRashmi,
-      isCombust,
-      isRetrograde,
-      isExaltedSign,
+      ishta,
+      kashta,
+      shubharashmi,
+      shubharashmiRays,
+      uchchabala,
+      sanskaara,
+      sanskaaraLabel,
+      rashmiphala,
+      isCombust: Boolean(uch?.isCombust),
+      isCombustExempt,
     });
   }
 
-  let classicalGrade = 'Modest (< 15)';
-  if (totalNetRashmi >= 40) classicalGrade = 'Sovereign / Uttama (40+)';
-  else if (totalNetRashmi >= 31) classicalGrade = 'Eminent / Rajya (31–40)';
-  else if (totalNetRashmi >= 22) classicalGrade = 'Prosperous / Madhyama (22–31)';
-  else if (totalNetRashmi >= 15) classicalGrade = 'Steady / Samanya (15–22)';
-
   return {
     rows,
-    maxPossibleBase: 49,
-    totalBaseRashmi,
-    totalNetRashmi,
-    classicalGrade,
+    totalIshta,
+    totalKashta,
+    totalShubharashmi,
+    totalUchchabala,
+    totalRashmiphala,
   };
 }
 

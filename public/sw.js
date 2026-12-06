@@ -1,5 +1,5 @@
-/* Kundalee Next v1.3 — Pure Vinay Jha Offline-First Service Worker (GitHub Pages & Subpath Safe) */
-const CACHE_NAME = 'kundalee-next-v1.3';
+/* Kundalee Next v1.7 — Offline-First Cache-First Service Worker (GitHub Pages & Subpath Safe) */
+const CACHE_NAME = 'kundalee-next-v1.7';
 
 const APP_SHELL_URLS = [
   './',
@@ -14,14 +14,15 @@ const APP_SHELL_URLS = [
 ];
 
 /**
- * Parse Vite-built index.html on install and eagerly cache all referenced assets/*.js & assets/*.css
- * so Airplane Mode works immediately after the very first visit (root or GitHub Pages subpath).
+ * Parse Vite-built index.html on install and eagerly precache all referenced
+ * assets/*.js, assets/*.css (including the bundled offline city database) and
+ * modulepreload chunks so Airplane Mode works immediately after first load.
  */
 async function precacheAppShellAndAssets(cache) {
   await Promise.allSettled(
     APP_SHELL_URLS.map((url) =>
       cache.add(url).catch(() => {
-        // Skip any unavailable optional asset without aborting precache
+        // Ignore individual optional icon fetch failures during install
       })
     )
   );
@@ -31,9 +32,12 @@ async function precacheAppShellAndAssets(cache) {
     if (htmlRes && htmlRes.ok) {
       const htmlClone = htmlRes.clone();
       await cache.put('./index.html', htmlClone);
+      await cache.put('./', htmlRes.clone());
+
       const htmlText = await htmlRes.text();
       const assetUrls = new Set();
-      const attrRegex = /(?:src|href)=["']((?:\.?\/|[^"']*\/)?assets\/[^"']+)["']/gi;
+      const attrRegex =
+        /(?:src|href)=["']((?:\.?\/|[^"']*\/)?assets\/[^"']+)["']/gi;
       let match = attrRegex.exec(htmlText);
       while (match !== null) {
         try {
@@ -92,15 +96,6 @@ function isNavigationOrHtml(request, pathname) {
   );
 }
 
-function isStaticOrHashedAsset(pathname) {
-  return (
-    pathname.includes('/assets/') ||
-    pathname.endsWith('/manifest.webmanifest') ||
-    pathname.endsWith('/manifest.json') ||
-    /\.(?:js|mjs|css|woff2?|ttf|otf|eot|svg|png|ico|webp)$/i.test(pathname)
-  );
-}
-
 function isCacheableResponse(response) {
   return (
     response &&
@@ -109,6 +104,10 @@ function isCacheableResponse(response) {
   );
 }
 
+/**
+ * Cache-First, Network-Fallback with silent background refresh when online.
+ * Guarantees instant zero-network execution in Airplane Mode on Windows & Android.
+ */
 self.addEventListener('fetch', (event) => {
   const { request } = event;
 
@@ -117,7 +116,7 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
 
-  // Cache Google Fonts stylesheets & font files if referenced
+  // Cache-first for optional Google Fonts if present
   if (
     url.origin === 'https://fonts.googleapis.com' ||
     url.origin === 'https://fonts.gstatic.com'
@@ -157,71 +156,56 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 1. Navigation & HTML: Network-First with Cache-Fallback
+  // 1. Navigation & HTML Shell: Cache-First with Network-Fallback & background refresh
   if (isNavigationOrHtml(request, url.pathname)) {
     event.respondWith(
-      fetch(request)
-        .then((networkResponse) => {
-          if (isCacheableResponse(networkResponse)) {
-            const cloneForReq = networkResponse.clone();
-            const cloneForIndex = networkResponse.clone();
-            caches.open(CACHE_NAME).then((cache) => {
-              cache.put(request, cloneForReq);
-              cache.put('./index.html', cloneForIndex);
-            });
-          }
-          return networkResponse;
-        })
-        .catch(() =>
-          caches
-            .open(CACHE_NAME)
-            .then((cache) =>
-              cache
-                .match(request)
-                .then((matched) => matched || cache.match('./index.html'))
-                .then((matched) => matched || cache.match('./'))
-            )
-        )
-    );
-    return;
-  }
-
-  // 2. Vite hashed production /assets/*, fonts, icons & manifest:
-  //    Cache-First with background update (stale-while-revalidate)
-  if (isStaticOrHashedAsset(url.pathname)) {
-    event.respondWith(
       caches.open(CACHE_NAME).then((cache) =>
-        cache.match(request).then((cachedResponse) => {
-          const networkUpdate = fetch(request)
-            .then((networkResponse) => {
-              if (isCacheableResponse(networkResponse)) {
-                cache.put(request, networkResponse.clone());
-              }
-              return networkResponse;
-            })
-            .catch(() => cachedResponse);
+        cache
+          .match(request)
+          .then((matched) => matched || cache.match('./index.html'))
+          .then((matched) => matched || cache.match('./'))
+          .then((cachedResponse) => {
+            const networkFetch = fetch(request)
+              .then((networkResponse) => {
+                if (isCacheableResponse(networkResponse)) {
+                  cache.put(request, networkResponse.clone());
+                  cache.put('./index.html', networkResponse.clone());
+                }
+                return networkResponse;
+              })
+              .catch(() => cachedResponse);
 
-          if (cachedResponse) {
-            event.waitUntil(networkUpdate);
-            return cachedResponse;
-          }
-          return networkUpdate;
-        })
+            if (cachedResponse) {
+              event.waitUntil(networkFetch);
+              return cachedResponse;
+            }
+            return networkFetch;
+          })
       )
     );
     return;
   }
 
-  // 3. All other same-origin GET requests: Network-First with Cache-Fallback
+  // 2. All Same-Origin App Assets (JS/CSS bundles, offline city DB, manifest, icons):
+  //    Strict Cache-First, Network-Fallback
   event.respondWith(
-    fetch(request)
-      .then((networkResponse) => {
-        if (isCacheableResponse(networkResponse)) {
-          const clone = networkResponse.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
+    caches.open(CACHE_NAME).then((cache) =>
+      cache.match(request).then((cachedResponse) => {
+        const networkFetch = fetch(request)
+          .then((networkResponse) => {
+            if (isCacheableResponse(networkResponse)) {
+              cache.put(request, networkResponse.clone());
+            }
+            return networkResponse;
+          })
+          .catch(() => cachedResponse);
+
+        if (cachedResponse) {
+          event.waitUntil(networkFetch);
+          return cachedResponse;
         }
-        return networkResponse;
+        return networkFetch;
       })
-      .catch(() => caches.match(request))
+    )
   );
 });
