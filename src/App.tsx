@@ -14,20 +14,17 @@ import { ShadbalaPanel } from './components/ShadbalaPanel';
 import { UpagrahaAvasthaArgalaPanel } from './components/UpagrahaAvasthaArgalaPanel';
 import { VargasKarakamshaPanel } from './components/VargasKarakamshaPanel';
 import { VarshaphalaPanchangaPanel } from './components/VarshaphalaPanchangaPanel';
-import { ChartStyle, VedicChartSvg } from './components/VedicChartSvg';
-import { YogasDoshasPanel } from './components/YogasDoshasPanel';
+import { VedicChartSvg } from './components/VedicChartSvg';
 import { computeAdvancedKundalee } from './engine/advancedKundalee';
 import { computeAshtakavarga } from './engine/ashtakavarga';
 import { computeBalaAnalysis } from './engine/balaEngine';
 import {
-  MultiDashaYearMode,
   computeVimshottariEngine,
   findActiveVimshottariAtJD,
   getTodayIsoDate,
   parseIsoDateToJDUT,
 } from './engine/dashaEngine';
 import { computeV07bAnalysis } from './engine/v07bEngine';
-import { computeParashariYogas } from './engine/yogaEngine';
 import {
   computeAprakashGrahas,
   computeBhavaMadhyaBhavesha,
@@ -36,17 +33,14 @@ import {
 } from './engine/kundaleeAnalysis';
 import {
   BirthInput,
-  CalculationPreset,
   PLANET_META,
   PRESET_LABELS,
   PlanetId,
   SuryaSiddhantaConfig,
   calculateBirthChart,
-  createPresetConfig,
   formatDMS,
 } from './engine/suryaSiddhanta';
 import {
-  CharaKarakaScheme,
   ChartViewId,
   PRIMARY_VARGA_IDS,
   VARGA_DEFINITIONS,
@@ -70,7 +64,6 @@ type WorkspaceTab =
   | 'natal'
   | 'vargas'
   | 'dashas'
-  | 'yogas'
   | 'shadbala'
   | 'ashtakavarga'
   | 'upagraha'
@@ -84,26 +77,20 @@ const WORKSPACE_TABS: ReadonlyArray<{
   navLabel?: string;
   subtitle: string;
 }> = [
-  { id: 'natal', label: 'Natal Chart', navLabel: 'Natal', subtitle: 'Shodashvarga, Drishti & Tables' },
+  { id: 'natal', label: 'Natal Chart', navLabel: 'Natal', subtitle: 'Sripati Bhava, Shodashvarga & Drishti' },
   {
     id: 'vargas',
     label: 'Vargas (D1–D60) & Karakamsha',
     navLabel: 'Vargas',
-    subtitle: 'All-60, chkVarg & A45 Analytics',
+    subtitle: 'Ancient D1–D60 & A45 Analytics',
   },
   {
     id: 'dashas',
     label: 'Dashas & Events',
     navLabel: 'Dashas',
-    subtitle: '5 Systems & Event Analyzer',
+    subtitle: 'True Tithi & modCharaJha (144y)',
   },
-  {
-    id: 'yogas',
-    label: 'Yogas & Doshas',
-    navLabel: 'Yogas',
-    subtitle: 'Parashari A62 & Neechabhanga',
-  },
-  { id: 'shadbala', label: 'Shadbala & Bhava', navLabel: 'Shadbala', subtitle: '6-Fold Strength & Bhavabala' },
+  { id: 'shadbala', label: 'Shadbala & Bhava', navLabel: 'Shadbala', subtitle: 'modFinalBala & A12_BhaavBal' },
   { id: 'ashtakavarga', label: 'Ashtakavarga', subtitle: 'BAV (337), SAV & A54 Shodhana' },
   {
     id: 'upagraha',
@@ -119,11 +106,11 @@ const WORKSPACE_TABS: ReadonlyArray<{
   },
   {
     id: 'varshaphala',
-    label: 'Varshaphala & Panchanga',
+    label: 'Parashari Solar Returns & Panchanga',
     navLabel: 'Varsha & Panc',
-    subtitle: 'Tajika A73, Sahamas & Panc01',
+    subtitle: 'VPC·MPC·PPC, A73 & Panc01',
   },
-  { id: 'deep', label: 'Deep Analysis', navLabel: 'Deep', subtitle: 'Devatas, Sambandh & Arudha' },
+  { id: 'deep', label: 'Deep Analysis', navLabel: 'Deep', subtitle: 'Arudha, Rashmi, Sambandh & Devatas' },
 ];
 
 export default function App() {
@@ -152,14 +139,11 @@ export default function App() {
     loadEngineConfig()
   );
 
-  // Workspace view states
+  // Workspace view states (Kashi North Indian locked; Sripati Bhava Chalita primary)
   const [workspaceTab, setWorkspaceTab] = useState<WorkspaceTab>('natal');
-  const [chartStyle, setChartStyle] = useState<ChartStyle>('north');
-  const [activeView, setActiveView] = useState<ChartViewId>('D9');
-  const [secondaryView, setSecondaryView] = useState<ChartViewId>('D9');
+  const [activeView, setActiveView] = useState<ChartViewId>('BHAVA');
+  const [secondaryView, setSecondaryView] = useState<ChartViewId>('BHAVA');
   const [sideBySide, setSideBySide] = useState<boolean>(true);
-  const [karakaScheme, setKarakaScheme] = useState<CharaKarakaScheme>('7');
-  const [multiDashaYearMode, setMultiDashaYearMode] = useState<MultiDashaYearMode>('tithi');
   const [taraShift, setTaraShift] = useState<number>(1);
   const [kcdVarga, setKcdVarga] = useState<VargaId>('D1');
   const [eventDate, setEventDate] = useState<string>(() => getTodayIsoDate());
@@ -241,11 +225,6 @@ export default function App() {
         : null,
     [chart, ashtakavarga, uchchadi, workspaceTab]
   );
-  const yogaResult = useMemo(
-    () =>
-      workspaceTab === 'yogas' ? computeParashariYogas(chart, uchchadi) : null,
-    [chart, uchchadi, workspaceTab]
-  );
   const advancedAnalysis = useMemo(
     () =>
       workspaceTab === 'deep' && drishti
@@ -265,17 +244,13 @@ export default function App() {
     [chart, workspaceTab]
   );
 
-  // Current Vimshottari summary pointer for the Natal Chart quick-launch bar
+  // Current Vimshottari summary pointer for the Natal Chart quick-launch bar (Exact True Tithi)
   const natalActiveVimshottari = useMemo(() => {
     if (workspaceTab !== 'natal') return null;
-    const vim = computeVimshottariEngine(chart, multiDashaYearMode, taraShift);
+    const vim = computeVimshottariEngine(chart, taraShift);
     const targetJD = parseIsoDateToJDUT(eventDate, chart.input.utcOffset);
     return findActiveVimshottariAtJD(vim, targetJD);
-  }, [chart, multiDashaYearMode, taraShift, eventDate, workspaceTab]);
-
-  const handleSelectPreset = (preset: CalculationPreset) => {
-    setConfig(createPresetConfig(preset));
-  };
+  }, [chart, taraShift, eventDate, workspaceTab]);
 
   const handleToggleBhujantara = (enabled: boolean) => {
     setConfig((prev) => ({ ...prev, applyBhujantara: enabled }));
@@ -302,7 +277,7 @@ export default function App() {
   const handleToggleSideBySide = (enabled: boolean) => {
     setSideBySide(enabled);
     if (enabled && activeView === 'D1') {
-      setActiveView(secondaryView === 'D1' ? 'D9' : secondaryView);
+      setActiveView(secondaryView === 'D1' ? 'BHAVA' : secondaryView);
     }
   };
 
@@ -467,12 +442,11 @@ export default function App() {
 
       {/* Main Asymmetric Split Console */}
       <div className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-6 flex flex-col lg:flex-row items-start gap-6">
-        {/* Left Panel: Birth Data, Engine Preset & Saved Charts */}
+        {/* Left Panel: Birth Data, Engine Status & Saved Charts */}
         <BirthDataSidebar
           birth={birth}
           onChangeBirth={setBirth}
           config={config}
-          onSelectPreset={handleSelectPreset}
           onToggleBhujantara={handleToggleBhujantara}
           onOpenBijaInspector={() => setIsBijaModalOpen(true)}
           onOpenSavedCharts={() => setIsSavedChartsOpen(true)}
@@ -487,11 +461,11 @@ export default function App() {
 
         {/* Right Main Workspace */}
         <main className="flex-1 min-w-0 w-full space-y-6">
-          {/* Primary 10-Pillar Workspace Tab Switcher */}
+          {/* Primary 9-Pillar Pure Vinay Jha Workspace Tab Switcher */}
           <div
             role="tablist"
             aria-label="Kundalee analytical modules"
-            className="bg-[#11161F] border border-[#222B3A] rounded-lg p-1.5 grid grid-cols-2 sm:grid-cols-5 gap-1.5"
+            className="bg-[#11161F] border border-[#222B3A] rounded-lg p-1.5 grid grid-cols-2 sm:grid-cols-3 gap-1.5"
           >
             {WORKSPACE_TABS.map((tab) => {
               const active = workspaceTab === tab.id;
@@ -551,36 +525,11 @@ export default function App() {
                 </div>
               </div>
 
-              {/* Chart Style & Side-by-Side Controls */}
+              {/* Kashi Layout Badge & Side-by-Side Controls */}
               <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-                <div
-                  className="inline-flex items-center p-0.5 bg-[#0B0E14] border border-[#232C3C] rounded-md"
-                  role="group"
-                  aria-label="Chart geometric style"
-                >
-                  <button
-                    type="button"
-                    onClick={() => setChartStyle('north')}
-                    className={`px-3 py-1.5 text-xs font-medium rounded whitespace-nowrap shrink-0 transition-colors ${
-                      chartStyle === 'north'
-                        ? 'bg-[#D4A853] text-[#0B0E14]'
-                        : 'text-[#9DA6B5] hover:text-[#EAE4D7]'
-                    }`}
-                  >
-                    North Indian
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setChartStyle('south')}
-                    className={`px-3 py-1.5 text-xs font-medium rounded whitespace-nowrap shrink-0 transition-colors ${
-                      chartStyle === 'south'
-                        ? 'bg-[#D4A853] text-[#0B0E14]'
-                        : 'text-[#9DA6B5] hover:text-[#EAE4D7]'
-                    }`}
-                  >
-                    South Indian
-                  </button>
-                </div>
+                <span className="px-2.5 py-1.5 text-[11px] font-mono text-[#D4A853] bg-[#0B0E14] border border-[#232C3C] rounded-md whitespace-nowrap">
+                  Kashi (North Indian)
+                </span>
 
                 <div
                   className="inline-flex items-center p-0.5 bg-[#0B0E14] border border-[#232C3C] rounded-md"
@@ -603,7 +552,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => handleToggleSideBySide(true)}
-                    title="View D1 Rashi and Divisional or Bhava Chalita chart side-by-side"
+                    title="View D1 Rashi alongside Sripati Bhava Chalita or Divisional chart"
                     className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded whitespace-nowrap shrink-0 transition-colors ${
                       sideBySide
                         ? 'bg-[#202939] text-[#F5EFE3]'
@@ -617,13 +566,33 @@ export default function App() {
               </div>
             </div>
 
-            {/* Compact Shodashvarga (16 Charts) + Bhava Chalita Bar */}
+            {/* Compact Sripati Bhava Chalita (Primary) + Shodashvarga (16 Charts) Bar */}
             <div className="px-5 py-2.5 border-b border-[#1C2432] bg-[#0D1118] flex flex-wrap items-center justify-between gap-3">
               <div
                 className="flex flex-wrap items-center gap-1.5"
                 role="tablist"
-                aria-label="Shodashvarga divisional charts and Bhava Chalita"
+                aria-label="Sripati Bhava Chalita and Shodashvarga divisional charts"
               >
+                {/* Primary Sripati Bhava Chalita Tab */}
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={isBhavaVisible}
+                  onClick={() => handleSelectView('BHAVA')}
+                  className={`px-3 py-1.5 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 ${
+                    isBhavaVisible
+                      ? 'bg-[#D4A853]/18 text-[#F2D184] border border-[#D4A853]/40'
+                      : 'text-[#9DA6B5] hover:text-[#EAE4D7] border border-transparent'
+                  }`}
+                >
+                  Sripati Bhava Chalita
+                </button>
+
+                <span
+                  aria-hidden="true"
+                  className="h-4 w-px bg-[#252F40] mx-1 hidden sm:inline-block"
+                />
+
                 {/* Primary 4 Varga Controls: D1, D9, D10, D60 */}
                 {PRIMARY_VARGA_IDS.map((vid: VargaId) => {
                   const def = VARGA_DEFINITIONS.find((v) => v.id === vid)!;
@@ -683,7 +652,7 @@ export default function App() {
                       className="absolute left-0 mt-1.5 z-40 w-[330px] sm:w-[420px] bg-[#131822] border border-[#2B374B] rounded-md shadow-2xl p-2"
                     >
                       <div className="px-2 py-1 text-[11px] font-medium text-[#7E899B] border-b border-[#1E2634] mb-1.5 flex items-center justify-between">
-                        <span>Parashari Shodashvarga (Remaining 12)</span>
+                        <span>Vinay Jha Ancient Shodashvarga (Remaining 12)</span>
                         <span className="font-mono">D2 – D45</span>
                       </div>
                       <div className="grid grid-cols-2 gap-1">
@@ -719,26 +688,6 @@ export default function App() {
                     </div>
                   )}
                 </div>
-
-                {/* Divider & Dedicated Bhava Chalita Tab */}
-                <span
-                  aria-hidden="true"
-                  className="h-4 w-px bg-[#252F40] mx-1 hidden sm:inline-block"
-                />
-
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={isBhavaVisible}
-                  onClick={() => handleSelectView('BHAVA')}
-                  className={`px-3 py-1.5 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 ${
-                    isBhavaVisible
-                      ? 'bg-[#D4A853]/18 text-[#F2D184] border border-[#D4A853]/40'
-                      : 'text-[#9DA6B5] hover:text-[#EAE4D7] border border-transparent'
-                  }`}
-                >
-                  Bhava Chalita
-                </button>
               </div>
 
               <span className="hidden xl:inline text-[11px] text-[#737F93] whitespace-nowrap shrink-0">
@@ -770,7 +719,6 @@ export default function App() {
                     <VedicChartSvg
                       chart={chart}
                       vargaData={d1Varga}
-                      style={chartStyle}
                       hoveredPlanet={hoveredPlanet}
                       onHoverPlanet={setHoveredPlanet}
                       compact
@@ -797,7 +745,6 @@ export default function App() {
                     <VedicChartSvg
                       chart={chart}
                       vargaData={secondaryViewData}
-                      style={chartStyle}
                       hoveredPlanet={hoveredPlanet}
                       onHoverPlanet={setHoveredPlanet}
                       compact
@@ -824,7 +771,6 @@ export default function App() {
                   <VedicChartSvg
                     chart={chart}
                     vargaData={primaryViewData}
-                    style={chartStyle}
                     hoveredPlanet={hoveredPlanet}
                     onHoverPlanet={setHoveredPlanet}
                   />
@@ -1008,13 +954,11 @@ export default function App() {
             />
           )}
 
-          {/* Planetary Longitudes, Uchchadi Sanketa, Bhavesha & Chara Karakas Table */}
+          {/* Planetary Longitudes, Uchchadi Sanketa, Bhavesha & 7-Karaka Table */}
           <PlanetaryTable
             chart={chart}
             uchchadi={uchchadi}
             bhavesha={bhavesha}
-            karakaScheme={karakaScheme}
-            onChangeKarakaScheme={setKarakaScheme}
             hoveredPlanet={hoveredPlanet}
             onHoverPlanet={setHoveredPlanet}
           />
@@ -1059,8 +1003,6 @@ export default function App() {
           {workspaceTab === 'vargas' && (
             <VargasKarakamshaPanel
               chart={chart}
-              chartStyle={chartStyle}
-              onChangeChartStyle={setChartStyle}
               hoveredPlanet={hoveredPlanet}
               onHoverPlanet={setHoveredPlanet}
             />
@@ -1069,23 +1011,12 @@ export default function App() {
           {workspaceTab === 'dashas' && (
             <DashasEventsPanel
               chart={chart}
-              yearMode={multiDashaYearMode}
-              onChangeYearMode={setMultiDashaYearMode}
               taraShift={taraShift}
               onChangeTaraShift={setTaraShift}
               kcdVarga={kcdVarga}
               onChangeKcdVarga={setKcdVarga}
               eventDate={eventDate}
               onChangeEventDate={setEventDate}
-              hoveredPlanet={hoveredPlanet}
-              onHoverPlanet={setHoveredPlanet}
-            />
-          )}
-
-          {workspaceTab === 'yogas' && yogaResult && (
-            <YogasDoshasPanel
-              chart={chart}
-              yogaResult={yogaResult}
               hoveredPlanet={hoveredPlanet}
               onHoverPlanet={setHoveredPlanet}
             />
@@ -1132,8 +1063,6 @@ export default function App() {
             <VarshaphalaPanchangaPanel
               natalChart={chart}
               config={config}
-              chartStyle={chartStyle}
-              onChangeChartStyle={setChartStyle}
               hoveredPlanet={hoveredPlanet}
               onHoverPlanet={setHoveredPlanet}
             />
@@ -1144,6 +1073,7 @@ export default function App() {
               chart={chart}
               advanced={advancedAnalysis}
               aprakashGrahas={aprakashGrahas}
+              uchchadi={uchchadi}
               hoveredPlanet={hoveredPlanet}
               onHoverPlanet={setHoveredPlanet}
             />
@@ -1155,10 +1085,10 @@ export default function App() {
       <footer className="border-t border-[#18202D] mt-10">
         <div className="max-w-[1440px] mx-auto px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3 text-xs text-[#6B778B]">
           <span>
-            Kundalee Next v1.2 · Offline-First Surya Siddhanta Engine · 100% Client-Side
+            Kundalee Next v1.5 · Pure Vinay Jha (Phalit.exe v9.6.3) · Offline-First Surya Siddhanta Engine
           </span>
           <span className="font-mono tabular-nums">
-            Epoch: Kaliyuga (18 Feb 3102 BCE · 75°46&apos;E Lanka Meridian)
+            Epoch: Kaliyuga (18 Feb 3102 BCE · 75°40&apos;30&Prime;E Lanka Meridian)
           </span>
         </div>
       </footer>

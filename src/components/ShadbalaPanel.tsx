@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import {
   BalaAnalysisResult,
-  BhavaBalaMode,
   PlanetShadbalaRow,
   SubalTier,
 } from '../engine/balaEngine';
@@ -122,7 +121,6 @@ export const ShadbalaPanel: React.FC<ShadbalaPanelProps> = ({
   const [tableMode, setTableMode] = useState<ShadbalaTableMode>('standard');
   const [showFullBreakdown, setShowFullBreakdown] = useState<boolean>(false);
   const [expandedPlanet, setExpandedPlanet] = useState<PlanetId | null>(null);
-  const [bhavaMode, setBhavaMode] = useState<BhavaBalaMode>('vinayjha');
   const [bhavaSort, setBhavaSort] = useState<BhavaSortMode>('house');
   const [finalBalaSort, setFinalBalaSort] = useState<'rank' | 'planet'>('rank');
 
@@ -132,27 +130,13 @@ export const ShadbalaPanel: React.FC<ShadbalaPanelProps> = ({
       : [...bala.finalBala].sort((a, b) => a.rank - b.rank);
 
   const isAdjusted = tableMode === 'shodashvargiya';
-  const isVinayJhaBhava = bhavaMode === 'vinayjha';
-
-  const activeStrongestBhava = isVinayJhaBhava
-    ? bala.strongestBhava
-    : bala.strongestBhavaClassical;
-  const activeWeakestBhava = isVinayJhaBhava
-    ? bala.weakestBhava
-    : bala.weakestBhavaClassical;
 
   const sortedBhavas =
     bhavaSort === 'house'
       ? bala.bhavas
-      : [...bala.bhavas].sort((a, b) =>
-          isVinayJhaBhava
-            ? a.rank - b.rank
-            : a.classicalRank - b.classicalRank
-        );
+      : [...bala.bhavas].sort((a, b) => a.rank - b.rank);
 
-  const bhavaTotals = bala.bhavas.map((b) =>
-    isVinayJhaBhava ? b.totalVirupas : b.classicalTotalVirupas
-  );
+  const bhavaTotals = bala.bhavas.map((b) => b.totalVirupas);
   const maxBhavaVirupas = Math.max(1, ...bhavaTotals);
   const minBhavaVirupas = Math.min(0, ...bhavaTotals);
   const bhavaSpan = Math.max(1, maxBhavaVirupas - minBhavaVirupas);
@@ -221,26 +205,15 @@ export const ShadbalaPanel: React.FC<ShadbalaPanelProps> = ({
           </div>
           <div className="mt-1 flex items-baseline justify-between gap-2">
             <span className="font-serif text-lg font-semibold text-[#F5EFE3]">
-              H{activeStrongestBhava.house} · {activeStrongestBhava.signName}
+              H{bala.strongestBhava.house} · {bala.strongestBhava.signName}
             </span>
             <span className="font-mono tabular-nums text-sm font-semibold text-emerald-300">
-              {isVinayJhaBhava
-                ? activeStrongestBhava.totalVirupas
-                : activeStrongestBhava.classicalTotalVirupas}{' '}
-              V
+              {bala.strongestBhava.totalVirupas} V
             </span>
           </div>
           <div className="mt-0.5 flex items-center justify-between text-[11px] text-[#8994A7] font-mono tabular-nums">
-            <span>Lord: {activeStrongestBhava.lord}</span>
-            <span>
-              {formatNum(
-                isVinayJhaBhava
-                  ? activeStrongestBhava.totalRupas
-                  : activeStrongestBhava.classicalTotalRupas,
-                2
-              )}{' '}
-              Rupas
-            </span>
+            <span>Lord: {bala.strongestBhava.lord}</span>
+            <span>{formatNum(bala.strongestBhava.totalRupas, 2)} Rupas</span>
           </div>
         </div>
 
@@ -250,26 +223,15 @@ export const ShadbalaPanel: React.FC<ShadbalaPanelProps> = ({
           </div>
           <div className="mt-1 flex items-baseline justify-between gap-2">
             <span className="font-serif text-lg font-semibold text-[#F5EFE3]">
-              H{activeWeakestBhava.house} · {activeWeakestBhava.signName}
+              H{bala.weakestBhava.house} · {bala.weakestBhava.signName}
             </span>
             <span className="font-mono tabular-nums text-sm font-semibold text-rose-300">
-              {isVinayJhaBhava
-                ? activeWeakestBhava.totalVirupas
-                : activeWeakestBhava.classicalTotalVirupas}{' '}
-              V
+              {bala.weakestBhava.totalVirupas} V
             </span>
           </div>
           <div className="mt-0.5 flex items-center justify-between text-[11px] text-[#8994A7] font-mono tabular-nums">
-            <span>Lord: {activeWeakestBhava.lord}</span>
-            <span>
-              {formatNum(
-                isVinayJhaBhava
-                  ? activeWeakestBhava.totalRupas
-                  : activeWeakestBhava.classicalTotalRupas,
-                2
-              )}{' '}
-              Rupas
-            </span>
+            <span>Lord: {bala.weakestBhava.lord}</span>
+            <span>{formatNum(bala.weakestBhava.totalRupas, 2)} Rupas</span>
           </div>
         </div>
       </section>
@@ -1235,7 +1197,7 @@ export const ShadbalaPanel: React.FC<ShadbalaPanelProps> = ({
         </div>
       </section>
 
-      {/* 12-House Bhavabala Table (A12_BhaavBal & Classical Toggle) */}
+      {/* 12-House Bhavabala Table (Locked Vinay Jha A12_BhaavBal) */}
       <section className="bg-[#11161F] border border-[#222B3A] rounded-lg overflow-hidden">
         <div className="px-5 py-4 border-b border-[#1E2634] flex flex-wrap items-center justify-between gap-4">
           <div>
@@ -1243,42 +1205,14 @@ export const ShadbalaPanel: React.FC<ShadbalaPanelProps> = ({
               Bhavabala — 12 Sripati Bhavas (A12_BhaavBal)
             </h2>
             <p className="text-xs text-[#8994A7] mt-0.5">
-              {isVinayJhaBhava
-                ? 'Vinay Jha (A12_BhaavBal): Bhava Digbala + Lord Drishti (÷4) + Bhava Drishti + Occupancy (±60) + Diurnal/Nocturnal/Sandhya (+15)'
-                : 'Classical (+Adhipati Shadbala): Bhava Digbala + Full Lord Shadbala + Bhava Drishti + Occupancy (±60) + Diurnal/Nocturnal/Sandhya (+15)'}
+              Vinay Jha (A12_BhaavBal): Bhava Digbala + Lord Drishti (÷4) + Bhava Drishti + Occupancy (±60) + Diurnal/Nocturnal/Sandhya (+15)
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
-            {/* Vinay Jha vs Classical Bhavabala Mode Toggle */}
-            <div
-              className="inline-flex items-center p-0.5 bg-[#0B0E14] border border-[#232C3C] rounded-md"
-              role="group"
-              aria-label="Bhavabala methodology"
-            >
-              <button
-                type="button"
-                onClick={() => setBhavaMode('vinayjha')}
-                className={`px-3 py-1.5 text-xs font-medium rounded whitespace-nowrap shrink-0 transition-colors ${
-                  isVinayJhaBhava
-                    ? 'bg-[#D4A853] text-[#0B0E14]'
-                    : 'text-[#9DA6B5] hover:text-[#EAE4D7]'
-                }`}
-              >
-                Vinay Jha (A12_BhaavBal)
-              </button>
-              <button
-                type="button"
-                onClick={() => setBhavaMode('classical')}
-                className={`px-3 py-1.5 text-xs font-medium rounded whitespace-nowrap shrink-0 transition-colors ${
-                  !isVinayJhaBhava
-                    ? 'bg-[#D4A853] text-[#0B0E14]'
-                    : 'text-[#9DA6B5] hover:text-[#EAE4D7]'
-                }`}
-              >
-                Classical (+Adhipati Shadbala)
-              </button>
-            </div>
+            <span className="px-2.5 py-1.5 text-[11px] font-mono text-[#D4A853] bg-[#0B0E14] border border-[#232C3C] rounded-md whitespace-nowrap">
+              Locked · A12_BhaavBal
+            </span>
 
             <div
               className="inline-flex items-center p-0.5 bg-[#0B0E14] border border-[#232C3C] rounded-md"
@@ -1323,13 +1257,9 @@ export const ShadbalaPanel: React.FC<ShadbalaPanelProps> = ({
                 <th className="py-2.5 px-2.5 text-right">Dig</th>
                 <th
                   className="py-2.5 px-2.5 text-right"
-                  title={
-                    isVinayJhaBhava
-                      ? 'Aspect cast by Bhava Madhya sign lord onto Bhava Madhya ÷ 4'
-                      : 'Full Shadbala Virupas of Bhava Madhya sign lord'
-                  }
+                  title="Aspect cast by Bhava Madhya sign lord onto Bhava Madhya ÷ 4"
                 >
-                  {isVinayJhaBhava ? 'Lord Drishti' : 'Adhipati'}
+                  Lord Drishti
                 </th>
                 <th className="py-2.5 px-2.5 text-right">Drishti</th>
                 <th className="py-2.5 px-2.5 text-right">Occupancy</th>
@@ -1342,13 +1272,9 @@ export const ShadbalaPanel: React.FC<ShadbalaPanelProps> = ({
             <tbody className="divide-y divide-[#171E2B]">
               {sortedBhavas.map((b) => {
                 const isLordHovered = hoveredPlanet === b.lord;
-                const activeRank = isVinayJhaBhava ? b.rank : b.classicalRank;
-                const activeTotalVirupas = isVinayJhaBhava
-                  ? b.totalVirupas
-                  : b.classicalTotalVirupas;
-                const activeTotalRupas = isVinayJhaBhava
-                  ? b.totalRupas
-                  : b.classicalTotalRupas;
+                const activeRank = b.rank;
+                const activeTotalVirupas = b.totalVirupas;
+                const activeTotalRupas = b.totalRupas;
 
                 const barPercent = Math.max(
                   4,
@@ -1425,9 +1351,7 @@ export const ShadbalaPanel: React.FC<ShadbalaPanelProps> = ({
                     </td>
 
                     <td className="py-2.5 px-2.5 text-right font-mono tabular-nums text-[#D8D2C5]">
-                      {isVinayJhaBhava
-                        ? formatNum(b.lordDrishti, 1)
-                        : formatNum(b.adhipatiBala, 1)}
+                      {formatNum(b.lordDrishti, 1)}
                     </td>
 
                     <td

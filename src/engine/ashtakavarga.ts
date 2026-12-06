@@ -10,6 +10,7 @@
 
 import { ClassicalPlanetId } from './kundaleeAnalysis';
 import { ChartCalculationResult, RASHI_NAMES } from './suryaSiddhanta';
+import { computeDivisionalPosition } from './vargaEngine';
 
 export type AshtakavargaContributor = ClassicalPlanetId | 'Lagna';
 
@@ -148,11 +149,15 @@ export interface HouseAshtakavargaSummary {
 }
 
 export interface AshtakavargaResult {
+  /** Divisional chart number (1 = D1 Rashi .. 60 = D60 Shashtiamsha) */
+  division: number;
   raw: AshtakavargaTableSet;
   trikona: AshtakavargaTableSet;
   ekadhipatya: AshtakavargaTableSet;
   lagnaSignIndex: number;
-  /** Houses 1..12 starting from Natal Lagna sign */
+  /** Sign index (0..11) of each classical planet in this Varga */
+  planetSigns: Record<ClassicalPlanetId, number>;
+  /** Houses 1..12 starting from Varga Lagna sign */
   houses: HouseAshtakavargaSummary[];
 }
 
@@ -260,9 +265,23 @@ function buildTableSet(
   return { bav, bavTotals, sav, savTotal };
 }
 
-export function computeAshtakavarga(
-  chart: ChartCalculationResult
+/**
+ * Compute Parashari Ashtakavarga (BAV, SAV, Trikona & Ekadhipatya Shodhana)
+ * for any divisional chart D1..D60 using Vinay Jha's locked Ancient + Arsha Varga signs.
+ */
+export function computeDivisionalAshtakavarga(
+  chart: ChartCalculationResult,
+  division: number
 ): AshtakavargaResult {
+  const safeDiv = Math.max(1, Math.min(60, Math.round(division)));
+  const resolveSign = (lon: number, d1Sign: number): number =>
+    safeDiv === 1 ? d1Sign : computeDivisionalPosition(lon, safeDiv).vargaSign;
+
+  const lagnaSignIndex = resolveSign(
+    chart.ascendant.longitude,
+    chart.ascendant.signIndex
+  );
+
   const contributorSign: Record<AshtakavargaContributor, number> = {
     Sun: 0,
     Moon: 0,
@@ -271,10 +290,12 @@ export function computeAshtakavarga(
     Jupiter: 0,
     Venus: 0,
     Saturn: 0,
-    Lagna: chart.ascendant.signIndex,
+    Lagna: lagnaSignIndex,
   };
 
+  const planetSigns = {} as Record<ClassicalPlanetId, number>;
   const occupiedSigns = new Set<number>();
+
   for (const p of chart.planets) {
     if (
       p.id === 'Sun' ||
@@ -285,8 +306,10 @@ export function computeAshtakavarga(
       p.id === 'Venus' ||
       p.id === 'Saturn'
     ) {
-      contributorSign[p.id] = p.signIndex;
-      occupiedSigns.add(p.signIndex);
+      const s = resolveSign(p.longitude, p.signIndex);
+      contributorSign[p.id] = s;
+      planetSigns[p.id] = s;
+      occupiedSigns.add(s);
     }
   }
 
@@ -317,7 +340,6 @@ export function computeAshtakavarga(
   const trikona = buildTableSet(trikonaBav);
   const ekadhipatya = buildTableSet(ekadhipatyaBav);
 
-  const lagnaSignIndex = chart.ascendant.signIndex;
   const houses: HouseAshtakavargaSummary[] = [];
   for (let h = 1; h <= 12; h++) {
     const signIndex = (lagnaSignIndex + (h - 1)) % 12;
@@ -333,10 +355,18 @@ export function computeAshtakavarga(
   }
 
   return {
+    division: safeDiv,
     raw,
     trikona,
     ekadhipatya,
     lagnaSignIndex,
+    planetSigns,
     houses,
   };
+}
+
+export function computeAshtakavarga(
+  chart: ChartCalculationResult
+): AshtakavargaResult {
+  return computeDivisionalAshtakavarga(chart, 1);
 }

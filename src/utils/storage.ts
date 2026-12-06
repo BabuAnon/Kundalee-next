@@ -1,5 +1,4 @@
 import {
-  CalculationPreset,
   SuryaSiddhantaConfig,
   createPresetConfig,
 } from '../engine/suryaSiddhanta';
@@ -23,19 +22,13 @@ export function loadEngineConfig(): SuryaSiddhantaConfig {
     const raw = window.localStorage.getItem(CONFIG_STORAGE_KEY);
     if (!raw) return createPresetConfig('vinayjha');
     const parsed = JSON.parse(raw) as Partial<SuryaSiddhantaConfig>;
-    const preset: CalculationPreset =
-      parsed.preset === 'classical' ||
-      parsed.preset === 'makaranda' ||
-      parsed.preset === 'vinayjha'
-        ? parsed.preset
-        : 'vinayjha';
-    const base = createPresetConfig(preset);
+    const base = createPresetConfig('vinayjha');
     return {
-      preset,
+      preset: 'vinayjha',
       applyBhujantara:
         typeof parsed.applyBhujantara === 'boolean'
           ? parsed.applyBhujantara
-          : base.applyBhujantara,
+          : true,
       bhaganaBija: { ...base.bhaganaBija, ...(parsed.bhaganaBija ?? {}) },
       arcminOffsets: { ...base.arcminOffsets, ...(parsed.arcminOffsets ?? {}) },
       ayanamsha: { ...base.ayanamsha, ...(parsed.ayanamsha ?? {}) },

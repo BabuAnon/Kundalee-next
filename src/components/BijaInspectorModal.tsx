@@ -4,7 +4,6 @@ import { computeAshtakavarga } from '../engine/ashtakavarga';
 import {
   BhaganaBijaConfig,
   CLASSICAL_BHAGANAS,
-  CalculationPreset,
   ChartCalculationResult,
   MAHAYUGA_CIVIL_DAYS,
   SuryaSiddhantaConfig,
@@ -52,14 +51,8 @@ function angularDeltaDeg(a: number, b: number): number {
 function runGoldenRegressionSuite(
   activeConfig: SuryaSiddhantaConfig
 ): SelfTestSuiteResult {
-  const testConfig =
-    activeConfig.preset === 'vinayjha'
-      ? activeConfig
-      : createPresetConfig('vinayjha');
-  const evaluatedLabel =
-    activeConfig.preset === 'vinayjha'
-      ? 'Active Vinay Jha config'
-      : 'Default Vinay Jha preset';
+  const testConfig = activeConfig;
+  const evaluatedLabel = 'Vinay Jha (kundlee.dll) engine';
 
   const chartA = calculateBirthChart(
     {
@@ -205,8 +198,8 @@ export const BijaInspectorModal: React.FC<BijaInspectorModalProps> = ({
 
   if (!isOpen) return null;
 
-  const applyPreset = (preset: CalculationPreset) => {
-    onChangeConfig(createPresetConfig(preset));
+  const resetToVinayJhaDefaults = () => {
+    onChangeConfig(createPresetConfig('vinayjha'));
   };
 
   const handleRunSelfTest = () => {
@@ -289,53 +282,17 @@ export const BijaInspectorModal: React.FC<BijaInspectorModalProps> = ({
           {/* Preset Controls & Live Astronomical Summary */}
           <div className="flex flex-wrap items-center justify-between gap-4 pb-5 border-b border-[#1E2634]">
             <div className="flex flex-wrap items-center gap-2">
-              <div
-                className="inline-flex flex-wrap items-center p-0.5 bg-[#0B0E14] border border-[#232C3C] rounded-md"
-                role="group"
-                aria-label="Calculation preset"
-              >
-                <button
-                  type="button"
-                  onClick={() => applyPreset('classical')}
-                  className={`px-3 py-1.5 text-xs font-medium rounded whitespace-nowrap transition-colors ${
-                    config.preset === 'classical'
-                      ? 'bg-[#D4A853] text-[#0B0E14]'
-                      : 'text-[#9DA6B5] hover:text-[#EAE4D7]'
-                  }`}
-                >
-                  Classical SSS
-                </button>
-                <button
-                  type="button"
-                  onClick={() => applyPreset('makaranda')}
-                  className={`px-3 py-1.5 text-xs font-medium rounded whitespace-nowrap transition-colors ${
-                    config.preset === 'makaranda'
-                      ? 'bg-[#D4A853] text-[#0B0E14]'
-                      : 'text-[#9DA6B5] hover:text-[#EAE4D7]'
-                  }`}
-                >
-                  Makaranda Bija
-                </button>
-                <button
-                  type="button"
-                  onClick={() => applyPreset('vinayjha')}
-                  className={`px-3 py-1.5 text-xs font-medium rounded whitespace-nowrap transition-colors ${
-                    config.preset === 'vinayjha'
-                      ? 'bg-[#D4A853] text-[#0B0E14]'
-                      : 'text-[#9DA6B5] hover:text-[#EAE4D7]'
-                  }`}
-                >
-                  Vinay Jha (Kundalee)
-                </button>
+              <div className="inline-flex items-center gap-2 px-3 py-1.5 text-xs font-semibold rounded-md bg-[#D4A853]/15 text-[#F2D184] border border-[#D4A853]/35">
+                Vinay Jha (kundlee.dll) · Phalit.exe v9.6.3
               </div>
 
               <button
                 type="button"
-                onClick={() => applyPreset(config.preset)}
+                onClick={resetToVinayJhaDefaults}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#C5CCD8] bg-[#161D29] border border-[#283346] rounded-md hover:border-[#D4A853]/60 hover:text-[#F2ECE0] transition-colors whitespace-nowrap"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
-                Reset Preset
+                Reset Defaults
               </button>
             </div>
 
@@ -457,7 +414,7 @@ export const BijaInspectorModal: React.FC<BijaInspectorModalProps> = ({
                 Bhujantara Correction (Surya Siddhanta Ch. 2 v. 46)
               </div>
               <p className="text-xs text-[#8994A7] mt-0.5">
-                Applies the Sun&apos;s Manda equation of time (Manda Phala / 360°) to planetary mean motions. Enabled by default in Makaranda Bija mode.
+                Applies the exact kundlee.dll full Equation of Time (subEqOT) to planetary mean motions. Enabled by default in Vinay Jha (Phalit.exe v9.6.3) mode.
               </p>
             </div>
             <label className="inline-flex items-center gap-3 cursor-pointer shrink-0">

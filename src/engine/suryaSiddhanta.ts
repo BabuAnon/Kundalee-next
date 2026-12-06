@@ -22,7 +22,7 @@ export type PlanetId =
   | 'Rahu'
   | 'Ketu';
 
-export type CalculationPreset = 'classical' | 'makaranda' | 'vinayjha';
+export type CalculationPreset = 'vinayjha';
 
 export interface BirthInput {
   name: string;
@@ -185,12 +185,12 @@ export const MAHAYUGA_SOLAR_YEARS = 4320000;
 /** Exact Surya Siddhanta sidereal solar year length in civil days (365.258756481...) */
 export const SIDEREAL_SOLAR_YEAR_DAYS = MAHAYUGA_CIVIL_DAYS / MAHAYUGA_SOLAR_YEARS;
 
-/** Lanka / Ujjain Prime Meridian: 75° 46' E */
-export const LANKA_LONGITUDE_DEG = 75 + 46 / 60;
+/** Lanka / Ujjain Prime Meridian calibrated to kundlee.dll / Phalit.exe v9.6.3: 75° 40' 30" E (5.045h) */
+export const LANKA_LONGITUDE_DEG = 75 + 40.5 / 60;
 
 /**
  * Kaliyuga Epoch: Friday, February 18, 3102 BCE (Julian Calendar),
- * 00:00:00 Local Mean Time at Lanka / Ujjain Meridian (75° 46' E).
+ * 00:00:00 Local Mean Time at Lanka / Ujjain Meridian (75° 40' 30" E).
  */
 export const KALIYUGA_EPOCH_JD_UT = 588465.5 - LANKA_LONGITUDE_DEG / 360;
 
@@ -212,8 +212,6 @@ const EPOCH_OFFSET_DEG = {
   rahu: 180.0,
 } as const;
 
-const KALPA_ELAPSED_MAHAYUGAS_AT_KALI = 452.75;
-
 const MANDOCCA_REVS_PER_KALPA = {
   sun: 387,
   mars: 204,
@@ -222,30 +220,6 @@ const MANDOCCA_REVS_PER_KALPA = {
   venus: 535,
   saturn: 39,
 } as const;
-
-const MANDA_EPICYCLE: Record<
-  'sun' | 'moon' | 'mars' | 'mercury' | 'jupiter' | 'venus' | 'saturn',
-  [number, number]
-> = {
-  sun: [14.0, 13 + 40 / 60],
-  moon: [32.0, 31 + 40 / 60],
-  mars: [75.0, 72.0],
-  mercury: [30.0, 28.0],
-  jupiter: [33.0, 32.0],
-  venus: [12.0, 11.0],
-  saturn: [49.0, 48.0],
-};
-
-const SHIGHRA_EPICYCLE: Record<
-  'mars' | 'mercury' | 'jupiter' | 'venus' | 'saturn',
-  [number, number]
-> = {
-  mars: [235.0, 232.0],
-  mercury: [133.0, 132.0],
-  jupiter: [70.0, 72.0],
-  venus: [262.0, 260.0],
-  saturn: [39.0, 40.0],
-};
 
 export const ZERO_BIJA: BhaganaBijaConfig = {
   sun: 0,
@@ -259,22 +233,10 @@ export const ZERO_BIJA: BhaganaBijaConfig = {
   rahu: 0,
 };
 
-export const MAKARANDA_BIJA: BhaganaBijaConfig = {
-  sun: 0,
-  moon: -1,
-  mars: 0,
-  mercury: 16,
-  jupiter: -8,
-  venus: -12,
-  saturn: 12,
-  moonApogee: -4,
-  rahu: -4,
-};
-
 /**
- * Vinay Jha's Kundalee (kundlee.dll) preset (v0.5.1):
+ * Vinay Jha's Kundalee (kundlee.dll) preset (Phalit.exe v9.6.3):
  * Uses pure classical Surya Siddhanta Bhaganas (ZERO_BIJA) with exact Kalpa-scale Bija,
- * full Equation of Time (subEqOT), and kundlee.dll Manda/Shighra equations.
+ * full Equation of Time (subEqOT / Bhujantara ON), and kundlee.dll Manda/Shighra equations.
  * Any non-zero bhaganaBija / arcminOffsets entered in Bija Inspector remain live-applied on top.
  */
 export const VINAY_JHA_BIJA: BhaganaBijaConfig = {
@@ -284,9 +246,7 @@ export const VINAY_JHA_BIJA: BhaganaBijaConfig = {
 export const VINAY_JHA_AYANAMSHA_OFFSET_ARCMIN = 0;
 
 export const PRESET_LABELS: Record<CalculationPreset, string> = {
-  classical: 'Classical Surya Siddhanta',
-  makaranda: 'Surya Siddhanta + Makaranda Bija',
-  vinayjha: 'Vinay Jha (Kundalee)',
+  vinayjha: 'Vinay Jha (Kundalee · kundlee.dll)',
 };
 
 export const DEFAULT_AYANAMSHA_CONFIG: AyanamshaConfig = {
@@ -297,23 +257,17 @@ export const DEFAULT_AYANAMSHA_CONFIG: AyanamshaConfig = {
   obliquityDeg: 24.0,
 };
 
-export function createPresetConfig(preset: CalculationPreset): SuryaSiddhantaConfig {
-  const bhaganaBija =
-    preset === 'vinayjha'
-      ? { ...VINAY_JHA_BIJA }
-      : preset === 'makaranda'
-        ? { ...MAKARANDA_BIJA }
-        : { ...ZERO_BIJA };
-
+export function createPresetConfig(
+  _preset: CalculationPreset = 'vinayjha'
+): SuryaSiddhantaConfig {
   return {
-    preset,
-    applyBhujantara: preset === 'makaranda' || preset === 'vinayjha',
-    bhaganaBija,
+    preset: 'vinayjha',
+    applyBhujantara: true,
+    bhaganaBija: { ...VINAY_JHA_BIJA },
     arcminOffsets: { ...ZERO_BIJA },
     ayanamsha: {
       ...DEFAULT_AYANAMSHA_CONFIG,
-      manualOffsetArcmin:
-        preset === 'vinayjha' ? VINAY_JHA_AYANAMSHA_OFFSET_ARCMIN : 0,
+      manualOffsetArcmin: VINAY_JHA_AYANAMSHA_OFFSET_ARCMIN,
     },
   };
 }
@@ -714,57 +668,16 @@ function computeMeanSnapshot(ahargana: number, config: SuryaSiddhantaConfig): Me
   };
 }
 
-function computeMandocca(ahargana: number, revsPerKalpa: number): number {
-  const kalpaFraction =
-    (KALPA_ELAPSED_MAHAYUGAS_AT_KALI + ahargana / MAHAYUGA_CIVIL_DAYS) / 1000;
-  return normalize360(positiveMod(kalpaFraction * revsPerKalpa, 1.0) * 360);
-}
-
-function mandaEquation(
-  mandocca: number,
-  planetLon: number,
-  [cEven, cOdd]: [number, number]
+function computeSingleMeanDeg(
+  mahayugaFraction: number,
+  baseBhagana: number,
+  bijaRev: number,
+  arcminOffset: number,
+  epochDeg = 0
 ): number {
-  const kRad = normalize360(mandocca - planetLon) * DEG_TO_RAD;
-  const sinK = Math.sin(kRad);
-  const epicycle = cEven - (cEven - cOdd) * Math.abs(sinK);
-  const sinPhala = (epicycle / 360) * sinK;
-  return Math.asin(Math.max(-1, Math.min(1, sinPhala))) * RAD_TO_DEG;
-}
-
-function shighraEquation(
-  shighrochcha: number,
-  planetLon: number,
-  [cEven, cOdd]: [number, number]
-): number {
-  const sRad = normalize360(shighrochcha - planetLon) * DEG_TO_RAD;
-  const sinS = Math.sin(sRad);
-  const cosS = Math.cos(sRad);
-  const epicycle = cEven - (cEven - cOdd) * Math.abs(sinS);
-  const r = epicycle / 360;
-  const bhuja = r * sinS;
-  const koti = r * cosS;
-  return Math.atan2(bhuja, 1 + koti) * RAD_TO_DEG;
-}
-
-function computeTaraGrahaTrueLon(
-  meanLon: number,
-  shighrochcha: number,
-  mandocca: number,
-  mandaEpicycle: [number, number],
-  shighraEpicycle: [number, number]
-): number {
-  const s1 = shighraEquation(shighrochcha, meanLon, shighraEpicycle);
-  const l1 = normalize360(meanLon + 0.5 * s1);
-
-  const m1 = mandaEquation(mandocca, l1, mandaEpicycle);
-  const l2 = normalize360(l1 + 0.5 * m1);
-
-  const m2 = mandaEquation(mandocca, l2, mandaEpicycle);
-  const l3 = normalize360(meanLon + m2);
-
-  const s2 = shighraEquation(shighrochcha, l3, shighraEpicycle);
-  return normalize360(l3 + s2);
+  const totalRevs = mahayugaFraction * (baseBhagana + bijaRev);
+  const revFrac = positiveMod(totalRevs, 1.0);
+  return normalize360(revFrac * 360 + epochDeg + arcminOffset / 60);
 }
 
 // ---------------------------------------------------------------------------
@@ -797,12 +710,22 @@ function computeKundaleeKalpaLon(kaliYears: number, revsPerKalpa: number): numbe
  */
 function computeKundaleeSubEqOTMinutes(
   ahargana: number,
-  config: SuryaSiddhantaConfig
+  config: SuryaSiddhantaConfig,
+  precomputedMeanSun0?: number,
+  precomputedMandoccaSun?: number
 ): number {
-  const baseMean = computeMeanSnapshot(ahargana, config);
-  const meanSun0 = baseMean.sun;
+  const meanSun0 =
+    precomputedMeanSun0 ??
+    computeSingleMeanDeg(
+      ahargana / MAHAYUGA_CIVIL_DAYS,
+      CLASSICAL_BHAGANAS.sun,
+      config.bhaganaBija.sun,
+      config.arcminOffsets.sun
+    );
   const kaliYears = ahargana / KUNDALEE_SOLAR_YEAR_DAYS;
-  const mandoccaSun = computeKundaleeKalpaLon(kaliYears, MANDOCCA_REVS_PER_KALPA.sun);
+  const mandoccaSun =
+    precomputedMandoccaSun ??
+    computeKundaleeKalpaLon(kaliYears, MANDOCCA_REVS_PER_KALPA.sun);
   const mandaKendraSun = normalize360(mandoccaSun - meanSun0);
   const ayanamsha = computeAyanamsha(ahargana, config);
 
@@ -1115,140 +1038,93 @@ function computeAllTrueLongitudes(
   ahargana: number,
   config: SuryaSiddhantaConfig
 ): RawTrueLongitudes {
-  if (config.preset === 'vinayjha') {
-    return computeVinayJhaTrueLongitudes(ahargana, config);
-  }
-
-  // Textbook Classical / Makaranda Surya Siddhanta engine
-  const baseMean = computeMeanSnapshot(ahargana, config);
-  const mandoccaSun = computeMandocca(ahargana, MANDOCCA_REVS_PER_KALPA.sun);
-  const sunMandaDeg = mandaEquation(mandoccaSun, baseMean.sun, MANDA_EPICYCLE.sun);
-
-  // Ch. 2 v. 46 Bhujantara: apply solar Manda equation of time (mandaSunDeg / 360 days)
-  // to all planetary mean motions when enabled
-  const bhujantaraDays = config.applyBhujantara ? sunMandaDeg / 360 : 0;
-  const effAhargana = ahargana + bhujantaraDays;
-  const m = config.applyBhujantara ? computeMeanSnapshot(effAhargana, config) : baseMean;
-
-  const mandoccaMars = computeMandocca(effAhargana, MANDOCCA_REVS_PER_KALPA.mars);
-  const mandoccaMercury = computeMandocca(effAhargana, MANDOCCA_REVS_PER_KALPA.mercury);
-  const mandoccaJupiter = computeMandocca(effAhargana, MANDOCCA_REVS_PER_KALPA.jupiter);
-  const mandoccaVenus = computeMandocca(effAhargana, MANDOCCA_REVS_PER_KALPA.venus);
-  const mandoccaSaturn = computeMandocca(effAhargana, MANDOCCA_REVS_PER_KALPA.saturn);
-
-  const trueSun = normalize360(m.sun + mandaEquation(mandoccaSun, m.sun, MANDA_EPICYCLE.sun));
-  const trueMoon = normalize360(
-    m.moon + mandaEquation(m.moonApogee, m.moon, MANDA_EPICYCLE.moon)
-  );
-
-  const trueMars = computeTaraGrahaTrueLon(
-    m.mars,
-    m.sun,
-    mandoccaMars,
-    MANDA_EPICYCLE.mars,
-    SHIGHRA_EPICYCLE.mars
-  );
-  const trueJupiter = computeTaraGrahaTrueLon(
-    m.jupiter,
-    m.sun,
-    mandoccaJupiter,
-    MANDA_EPICYCLE.jupiter,
-    SHIGHRA_EPICYCLE.jupiter
-  );
-  const trueSaturn = computeTaraGrahaTrueLon(
-    m.saturn,
-    m.sun,
-    mandoccaSaturn,
-    MANDA_EPICYCLE.saturn,
-    SHIGHRA_EPICYCLE.saturn
-  );
-
-  const trueMercury = computeTaraGrahaTrueLon(
-    m.sun,
-    m.mercuryShighra,
-    mandoccaMercury,
-    MANDA_EPICYCLE.mercury,
-    SHIGHRA_EPICYCLE.mercury
-  );
-  const trueVenus = computeTaraGrahaTrueLon(
-    m.sun,
-    m.venusShighra,
-    mandoccaVenus,
-    MANDA_EPICYCLE.venus,
-    SHIGHRA_EPICYCLE.venus
-  );
-
-  const trueRahu = m.rahu;
-  const trueKetu = normalize360(m.rahu + 180);
-
-  return {
-    mean: {
-      Sun: m.sun,
-      Moon: m.moon,
-      Mars: m.mars,
-      Mercury: m.sun,
-      Jupiter: m.jupiter,
-      Venus: m.sun,
-      Saturn: m.saturn,
-      Rahu: m.rahu,
-      Ketu: normalize360(m.rahu + 180),
-    },
-    trueLon: {
-      Sun: trueSun,
-      Moon: trueMoon,
-      Mars: trueMars,
-      Mercury: trueMercury,
-      Jupiter: trueJupiter,
-      Venus: trueVenus,
-      Saturn: trueSaturn,
-      Rahu: trueRahu,
-      Ketu: trueKetu,
-    },
-    bhujantaraDays,
-  };
+  return computeVinayJhaTrueLongitudes(ahargana, config);
 }
 
 /**
- * Fast exact Sidereal Sun longitude at any Julian Day UT under the active Surya Siddhanta config.
- * Bit-identical to calculateBirthChart's Sun calculation, used for sub-second Varshaphala/Masapravesha root-finding.
+ * Fast exact Sidereal Sun longitude at any Julian Day UT under Vinay Jha's kundlee.dll engine.
+ * Evaluates ONLY Sun parameters (bit-identical to calculateBirthChart's Sun calculation).
  */
 export function computeTrueSunLongitudeAtJD(
   julianDayUT: number,
   config: SuryaSiddhantaConfig
 ): number {
   const ahargana = computeAhargana(julianDayUT);
-
-  if (config.preset === 'vinayjha') {
-    const eotMinutes = config.applyBhujantara
-      ? computeKundaleeSubEqOTMinutes(ahargana, config)
-      : 0;
-    const bhujantaraDays = eotMinutes / 1440.0;
-    const kaliYears = ahargana / KUNDALEE_SOLAR_YEAR_DAYS;
-    const rawMean = computeMeanSnapshot(ahargana, config);
-    const meanSun = normalize360(rawMean.sun + bhujantaraDays * KUNDALEE_EOT_RATIO.sun);
-    const mandoccaSun = computeKundaleeKalpaLon(kaliYears, MANDOCCA_REVS_PER_KALPA.sun);
-    return normalize360(meanSun + kundaleeGrahSuryaPhala(mandoccaSun, meanSun));
-  }
-
-  const baseMean = computeMeanSnapshot(ahargana, config);
-  const mandoccaSun = computeMandocca(ahargana, MANDOCCA_REVS_PER_KALPA.sun);
-  const sunMandaDeg = mandaEquation(mandoccaSun, baseMean.sun, MANDA_EPICYCLE.sun);
-  const bhujantaraDays = config.applyBhujantara ? sunMandaDeg / 360 : 0;
-  const effAhargana = ahargana + bhujantaraDays;
-  const m = config.applyBhujantara ? computeMeanSnapshot(effAhargana, config) : baseMean;
-  return normalize360(m.sun + mandaEquation(mandoccaSun, m.sun, MANDA_EPICYCLE.sun));
+  const mahayugaFraction = ahargana / MAHAYUGA_CIVIL_DAYS;
+  const rawMeanSun = computeSingleMeanDeg(
+    mahayugaFraction,
+    CLASSICAL_BHAGANAS.sun,
+    config.bhaganaBija.sun,
+    config.arcminOffsets.sun
+  );
+  const kaliYears = ahargana / KUNDALEE_SOLAR_YEAR_DAYS;
+  const mandoccaSun = computeKundaleeKalpaLon(kaliYears, MANDOCCA_REVS_PER_KALPA.sun);
+  const eotMinutes = config.applyBhujantara
+    ? computeKundaleeSubEqOTMinutes(ahargana, config, rawMeanSun, mandoccaSun)
+    : 0;
+  const bhujantaraDays = eotMinutes / 1440.0;
+  const meanSun = normalize360(rawMeanSun + bhujantaraDays * KUNDALEE_EOT_RATIO.sun);
+  return normalize360(meanSun + kundaleeGrahSuryaPhala(mandoccaSun, meanSun));
 }
 
 /**
- * Lightweight read-only helper returning exact Sidereal True Sun & Moon longitudes
- * at any Julian Day UT under the active Surya Siddhanta config.
+ * Ultra-fast read-only helper returning exact Sidereal True Sun & Moon longitudes
+ * at any Julian Day UT under Vinay Jha's kundlee.dll engine.
+ * Evaluates ONLY Sun and Moon (skipping all 7 other bodies) so modTrueTithi
+ * and Panchanga root-finding run instantaneously.
  */
 export function computeTrueSunMoonAtJD(
   julianDayUT: number,
   config: SuryaSiddhantaConfig
 ): { sunLon: number; moonLon: number } {
-  const raw = computeAllTrueLongitudes(computeAhargana(julianDayUT), config);
-  return { sunLon: raw.trueLon.Sun, moonLon: raw.trueLon.Moon };
+  const ahargana = computeAhargana(julianDayUT);
+  const mahayugaFraction = ahargana / MAHAYUGA_CIVIL_DAYS;
+  const { bhaganaBija, arcminOffsets } = config;
+
+  const rawMeanSun = computeSingleMeanDeg(
+    mahayugaFraction,
+    CLASSICAL_BHAGANAS.sun,
+    bhaganaBija.sun,
+    arcminOffsets.sun
+  );
+  const rawMeanMoon = computeSingleMeanDeg(
+    mahayugaFraction,
+    CLASSICAL_BHAGANAS.moon,
+    bhaganaBija.moon,
+    arcminOffsets.moon
+  );
+
+  const kaliYears = ahargana / KUNDALEE_SOLAR_YEAR_DAYS;
+  const mandoccaSun = computeKundaleeKalpaLon(kaliYears, MANDOCCA_REVS_PER_KALPA.sun);
+
+  const eotMinutes = config.applyBhujantara
+    ? computeKundaleeSubEqOTMinutes(ahargana, config, rawMeanSun, mandoccaSun)
+    : 0;
+  const bhujantaraDays = eotMinutes / 1440.0;
+
+  const kalpaYears = kaliYears + KUNDALEE_KALPA_YEARS_AT_KALI;
+  const bijaBase = kalpaYears * KUNDALEE_BIJA_BASE_RATE;
+
+  const meanSun = normalize360(rawMeanSun + bhujantaraDays * KUNDALEE_EOT_RATIO.sun);
+  const meanMoon = normalize360(rawMeanMoon + bhujantaraDays * KUNDALEE_EOT_RATIO.moon);
+
+  const moonApogeeKalpa = computeKundaleeKalpaLon(
+    kaliYears,
+    KUNDALEE_MOON_APOGEE_REVS_PER_KALPA
+  );
+  const moonApogeeManualShift =
+    mahayugaFraction * bhaganaBija.moonApogee * 360 + arcminOffsets.moonApogee / 60;
+  const moonApogee = normalize360(
+    moonApogeeKalpa -
+      bijaBase +
+      moonApogeeManualShift +
+      bhujantaraDays * KUNDALEE_EOT_RATIO.moonApogee
+  );
+
+  const sunLon = normalize360(meanSun + kundaleeGrahSuryaPhala(mandoccaSun, meanSun));
+  const moonLon = normalize360(meanMoon + kundaleeGrahChandrPhala(moonApogee, meanMoon));
+
+  return { sunLon, moonLon };
 }
 
 
@@ -1284,7 +1160,6 @@ export function computeLocalSunriseSunset(
     const raw = computeAllTrueLongitudes(ahargana, config);
 
     const sayanaSun = normalize360(raw.trueLon.Sun + ayanamsha);
-    const meanSunTropical = normalize360(raw.mean.Sun + ayanamsha);
     const sayanaRad = sayanaSun * DEG_TO_RAD;
 
     // Surya Siddhanta Kranti (Declination): sin(delta) = sin(sayanaSun) * sin(eps)
@@ -1296,11 +1171,8 @@ export function computeLocalSunriseSunset(
     const charaDeg = Math.asin(sinChara) * RAD_TO_DEG;
     const charaHours = charaDeg / 15;
 
-    // Solar Right Ascension for exact Apparent-to-Mean Solar Time conversion
-    const alphaSun = normalize360(
-      Math.atan2(Math.sin(sayanaRad) * Math.cos(epsRad), Math.cos(sayanaRad)) * RAD_TO_DEG
-    );
-    const eotHours = shortestAngleDiff(alphaSun, meanSunTropical) / 15;
+    // Exact kundlee.dll Full Equation of Time (subEqOT) for Apparent-to-Mean Solar Time conversion
+    const eotHours = -computeKundaleeSubEqOTMinutes(ahargana, config) / 60;
 
     return {
       sunriseHours: 6 - charaHours + eotHours + clockFromLmtHours,

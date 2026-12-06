@@ -1414,3 +1414,96 @@ export function formatSunDeg(lon: number): string {
   const d = normalize360(lon) % 30;
   return `${RASHI_NAMES[s].abbr} ${formatDMS(d)}`;
 }
+
+// ===========================================================================
+// Pure Parashari Multi-Level Solar Returns: VPC -> MPC -> PPC (Non-Tajik)
+// Vinay Jha's Phalit.exe v9.6.3 A73 workflow (Bhava Chalita + Sudarshana)
+// ===========================================================================
+
+export interface ParashariSolarReturnBundle {
+  completedYears: number;
+  runningYearNumber: number;
+  natalSunLon: number;
+  varshaPraveshJD: number;
+  nextVarshaPraveshJD: number;
+  yearSpanDays: number;
+  convergenceResidualArcsec: number;
+  varshaPraveshDisplay: string;
+  varshaPraveshDate: string;
+  varshaPraveshTime: string;
+  location: TajikaLocation;
+  isDayReturn: boolean;
+  vpcChart: ChartCalculationResult;
+  /** 12 Maasa Pravesha Chakras (MPC): Sun = natalSun + k * 30° (k = 0..11) */
+  mpcs: A73MasaItem[];
+}
+
+export function computeParashariSolarReturns(
+  natalChart: ChartCalculationResult,
+  completedYears: number,
+  config: SuryaSiddhantaConfig,
+  customLocation?: TajikaLocation
+): ParashariSolarReturnBundle {
+  const safeAge = Math.max(0, Math.round(completedYears));
+  const natalSunLon = natalChart.planets[0].longitude;
+  const location: TajikaLocation = customLocation ?? {
+    locationName: natalChart.input.locationName,
+    latitude: natalChart.input.latitude,
+    longitude: natalChart.input.longitude,
+    utcOffset: natalChart.input.utcOffset,
+  };
+
+  // 1. VPC (Varsha Pravesha Chakra): Sun returns to exact natalSun (+0°)
+  const jdGuess = natalChart.julianDayUT + safeAge * TAJIKA_SOLAR_YEAR_DAYS;
+  const solvedCurrent =
+    safeAge === 0
+      ? { jdUT: natalChart.julianDayUT, residualDeg: 0, iterations: 0 }
+      : solveTrueSunJD(natalSunLon, jdGuess, config);
+
+  const nextGuess = solvedCurrent.jdUT + TAJIKA_SOLAR_YEAR_DAYS;
+  const solvedNext = solveTrueSunJD(natalSunLon, nextGuess, config);
+
+  const varshaPraveshJD = solvedCurrent.jdUT;
+  const nextVarshaPraveshJD = solvedNext.jdUT;
+  const yearSpanDays = nextVarshaPraveshJD - varshaPraveshJD;
+  const praveshFmt = formatJDToLocalDateTime(varshaPraveshJD, location.utcOffset);
+
+  const vpcChart = castChartAtJD(
+    varshaPraveshJD,
+    location,
+    config,
+    `VPC Year ${safeAge + 1} (${praveshFmt.date})`
+  );
+
+  const isDayReturn =
+    varshaPraveshJD >= vpcChart.solarEvents.sunriseJDUT &&
+    varshaPraveshJD < vpcChart.solarEvents.sunsetJDUT;
+
+  // 2. 12 MPCs (Maasa Pravesha Chakras): Sun = natalSun + k * 30° (k = 0..11)
+  const mpcs = computeA73Masas(
+    natalSunLon,
+    varshaPraveshJD,
+    nextVarshaPraveshJD,
+    (natalChart.ascendant.signIndex + safeAge) % 12,
+    location.utcOffset,
+    config
+  );
+
+  return {
+    completedYears: safeAge,
+    runningYearNumber: safeAge + 1,
+    natalSunLon,
+    varshaPraveshJD,
+    nextVarshaPraveshJD,
+    yearSpanDays,
+    convergenceResidualArcsec: Math.abs(solvedCurrent.residualDeg) * 3600,
+    varshaPraveshDisplay: praveshFmt.display,
+    varshaPraveshDate: praveshFmt.date,
+    varshaPraveshTime: praveshFmt.time,
+    location,
+    isDayReturn,
+    vpcChart,
+    mpcs,
+  };
+}
+

@@ -1,19 +1,20 @@
 import React, { useMemo, useState } from 'react';
 import {
   Calendar,
-  ChevronRight,
   Clock,
   Compass,
   MapPin,
   RotateCcw,
-  Sparkles,
   Sun,
   Sunrise,
   Sunset,
-  X,
 } from 'lucide-react';
 import { CityRecord, searchOfflineCities } from '../data/offlineCities';
-import { ClassicalPlanetId } from '../engine/kundaleeAnalysis';
+import {
+  computeBhavaMadhyaBhavesha,
+  computeUchchadiMap,
+} from '../engine/kundaleeAnalysis';
+import { computeBarhaspatyaSamvatsaraAtJD } from '../engine/natalReferenceEngine';
 import {
   ChoghadiyaQuality,
   PanchangaLocationInput,
@@ -21,44 +22,43 @@ import {
 } from '../engine/panchangaEngine';
 import {
   ChartCalculationResult,
+  PLANET_META,
   PlanetId,
+  RASHI_NAMES,
   SuryaSiddhantaConfig,
   formatDMS,
 } from '../engine/suryaSiddhanta';
 import {
   TajikaLocation,
-  VishwaBalaTier,
   castChartAtJD,
   computeA73MasaGrid,
-  computeTajikaVarshaphala,
+  computeParashariSolarReturns,
   formatDurationDaysCompact,
   formatSunDeg,
   getDefaultCompletedYears,
 } from '../engine/tajikaEngine';
-import { computeVargaChart } from '../engine/vargas';
-import { ChartStyle, VedicChartSvg } from './VedicChartSvg';
+import { computeBhavaChalitaChart, computeVargaChart } from '../engine/vargas';
+import { VedicChartSvg } from './VedicChartSvg';
 
 interface VarshaphalaPanchangaPanelProps {
   natalChart: ChartCalculationResult;
   config: SuryaSiddhantaConfig;
-  chartStyle: ChartStyle;
-  onChangeChartStyle: (style: ChartStyle) => void;
   hoveredPlanet: PlanetId | null;
   onHoverPlanet: (planet: PlanetId | null) => void;
 }
 
 type PrimaryView = 'varshaphala' | 'panchanga';
-type VarshaSubTab = 'a73' | 'mudda' | 'patyayini' | 'sahamas';
+type PraveshaChartMode = 'BHAVA' | 'D1' | 'D9';
 
-const CLASSICAL_SEVEN: ReadonlyArray<ClassicalPlanetId> = [
-  'Sun',
-  'Moon',
-  'Mars',
-  'Mercury',
-  'Jupiter',
-  'Venus',
-  'Saturn',
-];
+interface PraveshaSelection {
+  tier: 'VPC' | 'MPC' | 'PPC' | 'SOOKSHMA';
+  code: string;
+  label: string;
+  subtitle: string;
+  jdUT: number;
+  targetSunLon: number;
+  displayTime: string;
+}
 
 function getNowLocalDateTime(): { date: string; time: string } {
   const now = new Date();
@@ -79,17 +79,13 @@ function stepDateByDays(dateStr: string, deltaDays: number): string {
   ).padStart(2, '0')}-${String(dt.getUTCDate()).padStart(2, '0')}`;
 }
 
-function getVishwaTierClass(tier: VishwaBalaTier): string {
-  switch (tier) {
-    case 'Poorna':
-      return 'text-[#6EE7B7]';
-    case 'Madhyama':
-      return 'text-[#F2D184]';
-    case 'Alpa':
-      return 'text-[#93C5FD]';
-    case 'Heena':
-      return 'text-[#FCA5A5]';
-  }
+function getUchchadiTone(code: number): string {
+  const base = code > 10 ? code - 10 : code;
+  if (base === 9) return 'text-[#6EE7B7]';
+  if (base >= 7) return 'text-[#F2D184]';
+  if (base >= 5) return 'text-[#93C5FD]';
+  if (base === 4) return 'text-[#C8CFD9]';
+  return 'text-[#FCA5A5]';
 }
 
 function getChoghadiyaClass(q: ChoghadiyaQuality): string {
@@ -106,14 +102,12 @@ function getChoghadiyaClass(q: ChoghadiyaQuality): string {
 export const VarshaphalaPanchangaPanel: React.FC<VarshaphalaPanchangaPanelProps> = ({
   natalChart,
   config,
-  chartStyle,
-  onChangeChartStyle,
   hoveredPlanet,
   onHoverPlanet,
 }) => {
   const [primaryView, setPrimaryView] = useState<PrimaryView>('varshaphala');
 
-  // --- Varshaphala State ---
+  // --- Pure Parashari Pravesha (VPC -> MPC -> PPC) State ---
   const defaultAge = useMemo(
     () => getDefaultCompletedYears(natalChart),
     [natalChart]
@@ -129,18 +123,9 @@ export const VarshaphalaPanchangaPanel: React.FC<VarshaphalaPanchangaPanelProps>
   const [varshaCityQuery, setVarshaCityQuery] = useState<string>('');
   const [showVarshaCityList, setShowVarshaCityList] = useState<boolean>(false);
 
-  const [varshaSubTab, setVarshaSubTab] = useState<VarshaSubTab>('a73');
-  const [selectedMasaIdx, setSelectedMasaIdx] = useState<number>(0); // 0..11
-  const [subPeriodSelection, setSubPeriodSelection] = useState<{
-    label: string;
-    subtitle: string;
-    jdUT: number;
-  } | null>(null);
-
-  // Mudda & Patyayini Drilldown State
-  const [selectedMuddaMdIdx, setSelectedMuddaMdIdx] = useState<number>(0);
-  const [selectedMuddaAdIdx, setSelectedMuddaAdIdx] = useState<number>(0);
-  const [selectedPatMdIdx, setSelectedPatMdIdx] = useState<number>(0);
+  const [selectedMpcIdx, setSelectedMpcIdx] = useState<number>(0); // 0..11
+  const [activePravesha, setActivePravesha] = useState<PraveshaSelection | null>(null);
+  const [chartMode, setChartMode] = useState<PraveshaChartMode>('BHAVA');
 
   // --- Panchanga State ---
   const initialNow = useMemo(() => getNowLocalDateTime(), []);
@@ -164,10 +149,10 @@ export const VarshaphalaPanchangaPanel: React.FC<VarshaphalaPanchangaPanelProps>
     [pCityQuery]
   );
 
-  // Compute Tajika Varshaphala Bundle
-  const tajika = useMemo(
+  // Compute Pure Parashari Solar Return Bundle (VPC + 12 MPCs)
+  const parashari = useMemo(
     () =>
-      computeTajikaVarshaphala(
+      computeParashariSolarReturns(
         natalChart,
         completedYears,
         config,
@@ -176,33 +161,58 @@ export const VarshaphalaPanchangaPanel: React.FC<VarshaphalaPanchangaPanelProps>
     [natalChart, completedYears, config, useCustomCity, customLocation]
   );
 
-  const varshaD1Varga = useMemo(
-    () => computeVargaChart(tajika.varshaChart, 'D1'),
-    [tajika.varshaChart]
-  );
-
-  // Compute A73 12x12 Grid for active Masa
-  const activeMasaItem = tajika.a73Masas[selectedMasaIdx] ?? tajika.a73Masas[0];
+  // Compute 12 PPCs (+ 12x12 A73 Sookshma grid) for the selected MPC
+  const activeMpcItem = parashari.mpcs[selectedMpcIdx] ?? parashari.mpcs[0];
   const a73Grid = useMemo(
-    () => computeA73MasaGrid(activeMasaItem, tajika.location.utcOffset, config),
-    [activeMasaItem, tajika.location.utcOffset, config]
+    () => computeA73MasaGrid(activeMpcItem, parashari.location.utcOffset, config),
+    [activeMpcItem, parashari.location.utcOffset, config]
   );
 
-  // On-demand Sub-Period Chart cast (Masa / Pratyantara / Sookshma)
-  const subPeriodChartBundle = useMemo(() => {
-    if (!subPeriodSelection) return null;
-    const subChart = castChartAtJD(
-      subPeriodSelection.jdUT,
-      tajika.location,
-      config,
-      subPeriodSelection.label
-    );
-    return {
-      ...subPeriodSelection,
-      chart: subChart,
-      varga: computeVargaChart(subChart, 'D1'),
+  // Resolve the currently inspected Pravesha Chart (defaults to VPC)
+  const inspectedPravesha = useMemo(() => {
+    const sel: PraveshaSelection = activePravesha ?? {
+      tier: 'VPC',
+      code: `VPC Y${parashari.runningYearNumber}`,
+      label: `Varsha Pravesha Chakra (Year ${parashari.runningYearNumber})`,
+      subtitle: `Annual Solar Return · Natal Sun + 0°`,
+      jdUT: parashari.varshaPraveshJD,
+      targetSunLon: parashari.natalSunLon,
+      displayTime: parashari.varshaPraveshDisplay,
     };
-  }, [subPeriodSelection, tajika.location, config]);
+
+    const chart =
+      sel.tier === 'VPC'
+        ? parashari.vpcChart
+        : castChartAtJD(sel.jdUT, parashari.location, config, sel.code);
+
+    const bhavaData = computeBhavaChalitaChart(chart);
+    const d1Data = computeVargaChart(chart, 'D1');
+    const d9Data = computeVargaChart(chart, 'D9');
+    const bhavesha = computeBhavaMadhyaBhavesha(chart);
+    const uchchadi = computeUchchadiMap(chart.planets);
+
+    const bhavaHouseByPlanet = {} as Record<
+      PlanetId,
+      { house: number; shifted: boolean }
+    >;
+    for (const bp of bhavaData.planets) {
+      bhavaHouseByPlanet[bp.id] = {
+        house: bp.houseNumber,
+        shifted: Boolean(bp.shiftedFromRashi),
+      };
+    }
+
+    return {
+      selection: sel,
+      chart,
+      bhavaData,
+      d1Data,
+      d9Data,
+      bhavesha,
+      uchchadi,
+      bhavaHouseByPlanet,
+    };
+  }, [activePravesha, parashari, config]);
 
   // Compute Panchanga & Muhurta (only when Panchanga view is active)
   const panchanga = useMemo(() => {
@@ -218,6 +228,14 @@ export const VarshaphalaPanchangaPanel: React.FC<VarshaphalaPanchangaPanelProps>
     return computePanchangaAndMuhurta(input, config);
   }, [primaryView, pDate, pTime, pLocation, config]);
 
+  const panchangaJupiterYear = useMemo(
+    () =>
+      panchanga
+        ? computeBarhaspatyaSamvatsaraAtJD(panchanga.selectedJD, config)
+        : null,
+    [panchanga, config]
+  );
+
   const handleSelectVarshaCity = (city: CityRecord) => {
     setCustomLocation({
       locationName: `${city.name}, ${city.country}`,
@@ -228,6 +246,7 @@ export const VarshaphalaPanchangaPanel: React.FC<VarshaphalaPanchangaPanelProps>
     setVarshaCityQuery('');
     setShowVarshaCityList(false);
     setUseCustomCity(true);
+    setActivePravesha(null);
   };
 
   const handleSelectPanchangaCity = (city: CityRecord) => {
@@ -241,139 +260,138 @@ export const VarshaphalaPanchangaPanel: React.FC<VarshaphalaPanchangaPanelProps>
     setShowPCityList(false);
   };
 
-  const activeMuddaMd =
-    tajika.muddaDasha.mahadashas[selectedMuddaMdIdx] ??
-    tajika.muddaDasha.mahadashas[0];
-  const activeMuddaAd =
-    activeMuddaMd.antardashas[selectedMuddaAdIdx] ??
-    activeMuddaMd.antardashas[0];
-  const activePatMd =
-    tajika.patyayiniDasha.mahadashas[selectedPatMdIdx] ??
-    tajika.patyayiniDasha.mahadashas[0];
+  const activeVargaData =
+    chartMode === 'BHAVA'
+      ? inspectedPravesha.bhavaData
+      : chartMode === 'D1'
+        ? inspectedPravesha.d1Data
+        : inspectedPravesha.d9Data;
+
+  const utcLabel = `UTC${
+    parashari.location.utcOffset >= 0
+      ? `+${parashari.location.utcOffset}`
+      : parashari.location.utcOffset
+  }`;
 
   return (
     <div className="space-y-5">
-      {/* Top Primary Switcher: Varshaphala (Tajika + A73) vs Panchanga & Muhurta (Panc01) */}
+      {/* Top Primary Switcher: Parashari Pravesha (VPC·MPC·PPC) vs Panchanga & Muhurta (Panc01) */}
       <section className="bg-[#11161F] border border-[#222B3A] rounded-lg p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
         <div>
           <h2 className="font-serif text-lg sm:text-xl font-semibold text-[#F5EFE3]">
-            Varshaphala (Tajika + A73) &amp; Panchanga (Panc01)
+            Parashari Solar Returns (VPC · MPC · PPC) &amp; Panchanga (Panc01)
           </h2>
           <p className="text-xs text-[#9DA6B5] mt-0.5">
-            Surya Siddhanta Solar Return, True-Sun Masa/Pratyantara/Sookshma Sub-Charts, Mudda &amp; Patyayini Dashas, 20 Sahamas, and 5-Limb Panchanga.
+            Vinay Jha Non-Tajik Surya Siddhanta Solar Ingress Charts (Sripati Bhava Chalita + A73 True-Sun Grid) and 5-Limb Panchanga.
           </p>
         </div>
 
-        <div
-          role="tablist"
-          aria-label="Varshaphala or Panchanga mode"
-          className="inline-flex rounded-md border border-[#283244] bg-[#0D1119] p-1 gap-1"
-        >
+        <div className="inline-flex rounded-md border border-[#283244] bg-[#0D1119] p-0.5 text-xs">
           <button
             type="button"
-            role="tab"
-            aria-selected={primaryView === 'varshaphala'}
             onClick={() => setPrimaryView('varshaphala')}
-            className={`px-3.5 py-1.5 text-xs font-medium rounded transition-colors inline-flex items-center gap-1.5 whitespace-nowrap ${
+            className={`px-3 py-1.5 rounded flex items-center gap-1.5 whitespace-nowrap transition-colors ${
               primaryView === 'varshaphala'
-                ? 'bg-[#D4A853] text-[#0B0E14] font-semibold'
-                : 'text-[#C8CFD9] hover:text-[#F5EFE3]'
+                ? 'bg-[#D4A853]/20 text-[#F2D184] border border-[#D4A853]/45'
+                : 'text-[#8D97A7] hover:text-[#EAE4D7] border border-transparent'
             }`}
           >
-            <Sun className="w-3.5 h-3.5" aria-hidden="true" />
-            Varshaphala (Tajika + A73)
+            <Sun className="w-3.5 h-3.5" />
+            VPC · MPC · PPC
           </button>
           <button
             type="button"
-            role="tab"
-            aria-selected={primaryView === 'panchanga'}
             onClick={() => setPrimaryView('panchanga')}
-            className={`px-3.5 py-1.5 text-xs font-medium rounded transition-colors inline-flex items-center gap-1.5 whitespace-nowrap ${
+            className={`px-3 py-1.5 rounded flex items-center gap-1.5 whitespace-nowrap transition-colors ${
               primaryView === 'panchanga'
-                ? 'bg-[#D4A853] text-[#0B0E14] font-semibold'
-                : 'text-[#C8CFD9] hover:text-[#F5EFE3]'
+                ? 'bg-[#D4A853]/20 text-[#F2D184] border border-[#D4A853]/45'
+                : 'text-[#8D97A7] hover:text-[#EAE4D7] border border-transparent'
             }`}
           >
-            <Calendar className="w-3.5 h-3.5" aria-hidden="true" />
+            <Calendar className="w-3.5 h-3.5" />
             Panchanga &amp; Muhurta (Panc01)
           </button>
         </div>
       </section>
 
       {/* ===================================================================== */}
-      {/* PRIMARY VIEW 1: VARSHAPHALA (TAJIKA + A73)                            */}
+      {/* PRIMARY VIEW 1: PURE PARASHARI VPC -> MPC -> PPC (NON-TAJIK)          */}
       {/* ===================================================================== */}
       {primaryView === 'varshaphala' && (
         <div className="space-y-5">
-          {/* Controls: Age/Year Selector + Birth vs Custom City Relocator */}
+          {/* Controls Bar: Target Year of Life & Birth/Relocated City */}
           <section className="bg-[#11161F] border border-[#222B3A] rounded-lg p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
               {/* Age Stepper */}
               <div className="flex flex-wrap items-center gap-2">
-                <span className="text-xs font-medium text-[#9DA6B5]">
-                  Completed Age:
-                </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCompletedYears((y) => Math.max(0, y - 1));
-                    setSubPeriodSelection(null);
-                  }}
-                  className="px-2.5 py-1.5 text-xs font-mono rounded-md bg-[#0D1119] border border-[#283244] text-[#C8CFD9] hover:border-[#D4A853]/60"
-                >
-                  -1Y
-                </button>
-                <input
-                  type="number"
-                  min={0}
-                  max={140}
-                  aria-label="Completed age in years"
-                  value={completedYears}
-                  onChange={(e) => {
-                    const n = parseInt(e.target.value, 10);
-                    if (!Number.isNaN(n) && n >= 0) {
-                      setCompletedYears(n);
-                      setSubPeriodSelection(null);
-                    }
-                  }}
-                  className="w-16 text-center bg-[#0D1119] border border-[#283244] rounded-md px-2 py-1.5 text-xs font-mono tabular-nums text-[#F5EFE3] focus:outline-none focus:border-[#D4A853]"
-                />
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCompletedYears((y) => y + 1);
-                    setSubPeriodSelection(null);
-                  }}
-                  className="px-2.5 py-1.5 text-xs font-mono rounded-md bg-[#0D1119] border border-[#283244] text-[#C8CFD9] hover:border-[#D4A853]/60"
-                >
-                  +1Y
-                </button>
+                <span className="text-xs text-[#9DA6B5]">Completed Age:</span>
+                <div className="inline-flex items-center rounded-md border border-[#283244] bg-[#0D1119] overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCompletedYears((a) => Math.max(0, a - 1));
+                      setActivePravesha(null);
+                    }}
+                    className="px-2.5 py-1.5 text-xs font-mono text-[#CBD3DF] hover:bg-[#192232] hover:text-[#F2D184] transition-colors"
+                  >
+                    −1y
+                  </button>
+                  <input
+                    type="number"
+                    min={0}
+                    max={120}
+                    aria-label="Completed age in years"
+                    value={completedYears}
+                    onChange={(e) => {
+                      const val = parseInt(e.target.value, 10);
+                      if (!Number.isNaN(val)) {
+                        setCompletedYears(Math.max(0, Math.min(120, val)));
+                        setActivePravesha(null);
+                      }
+                    }}
+                    className="w-14 text-center bg-transparent text-xs font-mono tabular-nums font-semibold text-[#F5EFE3] py-1.5 focus:outline-none border-x border-[#222B3A]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCompletedYears((a) => Math.min(120, a + 1));
+                      setActivePravesha(null);
+                    }}
+                    className="px-2.5 py-1.5 text-xs font-mono text-[#CBD3DF] hover:bg-[#192232] hover:text-[#F2D184] transition-colors"
+                  >
+                    +1y
+                  </button>
+                </div>
+
                 <button
                   type="button"
                   onClick={() => {
                     setCompletedYears(defaultAge);
-                    setSubPeriodSelection(null);
+                    setActivePravesha(null);
                   }}
-                  className="px-2.5 py-1.5 text-xs rounded-md bg-[#D4A853]/16 border border-[#D4A853]/40 text-[#F2D184] hover:bg-[#D4A853]/25 inline-flex items-center gap-1"
+                  className="px-2.5 py-1.5 rounded-md border border-[#283244] bg-[#0D1119] text-xs text-[#C8CFD9] hover:border-[#D4A853]/50 hover:text-[#F2D184] whitespace-nowrap transition-colors"
                 >
-                  <RotateCcw className="w-3 h-3" aria-hidden="true" />
-                  Current Age ({defaultAge}y)
+                  Current Age ({defaultAge})
                 </button>
-                <span className="text-xs font-mono text-[#8D97A7]">
-                  Running Year #{tajika.runningYearNumber}
+
+                <span className="text-xs font-mono text-[#F2D184] pl-1">
+                  Running Year {parashari.runningYearNumber}
                 </span>
               </div>
 
-              {/* Birth City vs Relocated City Toggle */}
+              {/* Relocated City Toggle */}
               <div className="flex flex-wrap items-center gap-2">
                 <div className="inline-flex rounded-md border border-[#283244] bg-[#0D1119] p-0.5 text-xs">
                   <button
                     type="button"
-                    onClick={() => setUseCustomCity(false)}
-                    className={`px-2.5 py-1 rounded transition-colors ${
+                    onClick={() => {
+                      setUseCustomCity(false);
+                      setActivePravesha(null);
+                    }}
+                    className={`px-2.5 py-1 rounded whitespace-nowrap transition-colors ${
                       !useCustomCity
-                        ? 'bg-[#1D2533] text-[#F2D184] font-medium'
-                        : 'text-[#8D97A7] hover:text-[#EAE4D7]'
+                        ? 'bg-[#D4A853]/20 text-[#F2D184] border border-[#D4A853]/45'
+                        : 'text-[#8D97A7] hover:text-[#EAE4D7] border border-transparent'
                     }`}
                   >
                     Birth City
@@ -381,837 +399,441 @@ export const VarshaphalaPanchangaPanel: React.FC<VarshaphalaPanchangaPanelProps>
                   <button
                     type="button"
                     onClick={() => setUseCustomCity(true)}
-                    className={`px-2.5 py-1 rounded transition-colors ${
+                    className={`px-2.5 py-1 rounded whitespace-nowrap transition-colors ${
                       useCustomCity
-                        ? 'bg-[#1D2533] text-[#F2D184] font-medium'
-                        : 'text-[#8D97A7] hover:text-[#EAE4D7]'
+                        ? 'bg-[#D4A853]/20 text-[#F2D184] border border-[#D4A853]/45'
+                        : 'text-[#8D97A7] hover:text-[#EAE4D7] border border-transparent'
                     }`}
                   >
                     Relocated City
                   </button>
                 </div>
 
-                {/* North / South Chart Style */}
-                <div className="inline-flex rounded-md border border-[#283244] bg-[#0D1119] p-0.5 text-xs">
-                  <button
-                    type="button"
-                    onClick={() => onChangeChartStyle('north')}
-                    className={`px-2.5 py-1 rounded transition-colors ${
-                      chartStyle === 'north'
-                        ? 'bg-[#1D2533] text-[#F5EFE3]'
-                        : 'text-[#8D97A7] hover:text-[#EAE4D7]'
-                    }`}
-                  >
-                    North
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onChangeChartStyle('south')}
-                    className={`px-2.5 py-1 rounded transition-colors ${
-                      chartStyle === 'south'
-                        ? 'bg-[#1D2533] text-[#F5EFE3]'
-                        : 'text-[#8D97A7] hover:text-[#EAE4D7]'
-                    }`}
-                  >
-                    South
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            {/* Relocated City Offline Picker */}
-            {useCustomCity && (
-              <div className="pt-3 border-t border-[#1D2533] flex flex-wrap items-center gap-3 text-xs">
-                <div className="relative flex-1 min-w-[220px] max-w-sm">
-                  <input
-                    type="text"
-                    value={varshaCityQuery}
-                    onFocus={() => setShowVarshaCityList(true)}
-                    onBlur={() => setTimeout(() => setShowVarshaCityList(false), 180)}
-                    onChange={(e) => {
-                      setVarshaCityQuery(e.target.value);
-                      setShowVarshaCityList(true);
-                    }}
-                    placeholder={`Search offline city (active: ${customLocation.locationName})`}
-                    className="w-full bg-[#0D1119] border border-[#283244] rounded-md px-3 py-1.5 text-xs text-[#EAE4D7] placeholder-[#68758A] focus:outline-none focus:border-[#D4A853]"
-                  />
-                  {showVarshaCityList && varshaCityMatches.length > 0 && (
-                    <ul className="absolute z-30 mt-1 w-full bg-[#11161F] border border-[#2D384D] rounded-md shadow-xl max-h-48 overflow-y-auto divide-y divide-[#1A2230]">
-                      {varshaCityMatches.map((city) => (
-                        <li key={city.id}>
+                {useCustomCity && (
+                  <div className="relative w-56">
+                    <input
+                      type="text"
+                      value={varshaCityQuery}
+                      onFocus={() => setShowVarshaCityList(true)}
+                      onBlur={() => setTimeout(() => setShowVarshaCityList(false), 180)}
+                      onChange={(e) => {
+                        setVarshaCityQuery(e.target.value);
+                        setShowVarshaCityList(true);
+                      }}
+                      placeholder="Search city to relocate..."
+                      className="w-full bg-[#0D1119] border border-[#283244] rounded-md px-2.5 py-1.5 text-xs text-[#F5EFE3] placeholder:text-[#5C667A] focus:outline-none focus:border-[#D4A853]"
+                    />
+                    {showVarshaCityList && varshaCityMatches.length > 0 && (
+                      <div className="absolute right-0 left-0 top-full mt-1 z-30 bg-[#11161F] border border-[#2B3548] rounded-md shadow-xl max-h-48 overflow-y-auto divide-y divide-[#1A2230]">
+                        {varshaCityMatches.map((city) => (
                           <button
+                            key={city.id}
                             type="button"
                             onMouseDown={() => handleSelectVarshaCity(city)}
-                            className="w-full text-left px-3 py-1.5 hover:bg-[#192232] flex items-center justify-between gap-2"
+                            className="w-full text-left px-3 py-1.5 text-xs hover:bg-[#192232] flex items-center justify-between gap-2"
                           >
-                            <span className="text-[#EAE4D7]">
-                              {city.name}, {city.region}
+                            <span className="text-[#EAE4D7] truncate">
+                              {city.name}, {city.country}
                             </span>
-                            <span className="font-mono text-[10px] text-[#8D97A7]">
+                            <span className="font-mono text-[10px] text-[#8D97A7] shrink-0">
                               UTC{city.utcOffset >= 0 ? `+${city.utcOffset}` : city.utcOffset}
                             </span>
                           </button>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-                <span className="font-mono text-[11px] text-[#8D97A7]">
-                  <MapPin className="w-3 h-3 inline mr-1 text-[#D4A853]" />
-                  {customLocation.locationName} ({customLocation.latitude.toFixed(2)}°,{' '}
-                  {customLocation.longitude.toFixed(2)}°, UTC
-                  {customLocation.utcOffset >= 0
-                    ? `+${customLocation.utcOffset}`
-                    : customLocation.utcOffset}
-                  )
-                </span>
-              </div>
-            )}
-          </section>
-
-          {/* Varsha Pravesh + Varshesha + Muntha Hero Summary Cards */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {/* Varsha Pravesh Card */}
-            <section className="bg-[#11161F] border border-[#222B3A] rounded-lg p-4 space-y-1.5">
-              <div className="text-[11px] uppercase tracking-wider text-[#7D889B]">
-                Varsha Pravesh (Solar Return)
-              </div>
-              <div className="font-mono tabular-nums text-base font-semibold text-[#F5EFE3]">
-                {tajika.varshaPraveshDisplay}
-              </div>
-              <div className="text-xs text-[#9DA6B5]">
-                {tajika.isDayReturn ? 'Day Return (Dinamana)' : 'Night Return (Ratrimana)'} ·{' '}
-                {tajika.location.locationName}
-              </div>
-              <div className="text-[11px] font-mono text-[#7D889B] pt-1">
-                Sun {formatSunDeg(tajika.natalSunLon)} · Span {tajika.yearSpanDays.toFixed(4)}d ·
-                err {tajika.convergenceResidualArcsec.toFixed(4)}&quot;
-              </div>
-            </section>
-
-            {/* Varshesha Card */}
-            <section className="bg-[#11161F] border border-[#D4A853]/35 rounded-lg p-4 space-y-1.5">
-              <div className="text-[11px] uppercase tracking-wider text-[#D4A853]">
-                Varshesha (Lord of the Year)
-              </div>
-              <div className="flex items-baseline justify-between gap-2">
-                <span className="font-serif text-xl font-semibold text-[#F5EFE3]">
-                  {tajika.varshesha.lord}
-                </span>
-                <span
-                  className={`font-mono text-xs font-semibold ${getVishwaTierClass(
-                    tajika.varshesha.tier
-                  )}`}
-                >
-                  {tajika.varshesha.vishwaBala.toFixed(2)} / 20 VB ({tajika.varshesha.tier})
-                </span>
-              </div>
-              <div className="text-xs text-[#B7C0CE]">
-                Selected via {tajika.varshesha.selectedFromRole}
-              </div>
-              <div className="text-[11px] text-[#8D97A7] leading-snug">
-                {tajika.varshesha.reason}
-              </div>
-            </section>
-
-            {/* Muntha Card */}
-            <section className="bg-[#11161F] border border-[#222B3A] rounded-lg p-4 space-y-1.5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[11px] uppercase tracking-wider text-[#7D889B]">
-                  Muntha &amp; Munthesha
-                </span>
-                <span
-                  className={`text-[11px] font-mono font-semibold ${
-                    tajika.muntha.favorability === 'Favorable'
-                      ? 'text-[#6EE7B7]'
-                      : tajika.muntha.favorability === 'Moderate'
-                        ? 'text-[#F2D184]'
-                        : 'text-[#FCA5A5]'
-                  }`}
-                >
-                  {tajika.muntha.favorability}
-                </span>
-              </div>
-              <div className="font-serif text-xl font-semibold text-[#F5EFE3]">
-                {tajika.muntha.signName}{' '}
-                <span className="font-mono text-sm text-[#D4A853]">
-                  (H{tajika.muntha.houseInVarsha})
-                </span>
-              </div>
-              <div className="text-xs text-[#B7C0CE]">
-                Lord: <strong className="text-[#EAE4D7]">{tajika.muntha.lord}</strong> in Varsha H
-                {tajika.muntha.lordHouseInVarsha}
-              </div>
-              <div className="text-[11px] text-[#8D97A7] leading-snug">
-                {tajika.muntha.favorabilityNote}
-              </div>
-            </section>
-          </div>
-
-          {/* Varsha Chart + Pancha-Vargiya Bala & Panchadhikari + Tajika Yogas */}
-          <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
-            {/* Left: Varsha Chart */}
-            <section className="xl:col-span-5 bg-[#11161F] border border-[#222B3A] rounded-lg p-4 sm:p-5 space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <h3 className="font-serif text-base font-semibold text-[#F5EFE3]">
-                    Varshaphala Kundali (Year #{tajika.runningYearNumber})
-                  </h3>
-                  <p className="text-xs text-[#9DA6B5]">
-                    Varsha Lagna: {tajika.varshaChart.ascendant.signName}{' '}
-                    {formatDMS(tajika.varshaChart.ascendant.degreeInSign)} · Muntha:{' '}
-                    {tajika.muntha.signName} (H{tajika.muntha.houseInVarsha})
-                  </p>
-                </div>
-              </div>
-              <div className="max-w-[430px] mx-auto">
-                <VedicChartSvg
-                  chart={tajika.varshaChart}
-                  vargaData={varshaD1Varga}
-                  style={chartStyle}
-                  hoveredPlanet={hoveredPlanet}
-                  onHoverPlanet={onHoverPlanet}
-                />
-              </div>
-            </section>
-
-            {/* Right: Pancha-Vargiya Bala & Panchadhikari */}
-            <div className="xl:col-span-7 space-y-5 min-w-0">
-              {/* Pancha-Vargiya Bala Table */}
-              <section className="bg-[#11161F] border border-[#222B3A] rounded-lg p-4 sm:p-5 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="font-serif text-base font-semibold text-[#F5EFE3]">
-                    Pancha-Vargiya Bala (0–20 Vishwa Bala)
-                  </h3>
-                  <span className="text-[11px] font-mono text-[#7D889B]">
-                    (Kshetra 30 + Uchcha 20 + Hadda 15 + D3 10 + D9 5) ÷ 4
-                  </span>
-                </div>
-
-                <div className="overflow-x-auto overscroll-x-contain rounded-md border border-[#1E2736]">
-                  <table className="w-full text-left border-collapse text-xs">
-                    <thead>
-                      <tr className="bg-[#0D1119] border-b border-[#1E2736] text-[10px] uppercase tracking-wider text-[#7D889B]">
-                        <th className="sticky left-0 z-10 bg-[#0D1119] py-2 pl-3 pr-2 font-medium">
-                          Graha
-                        </th>
-                        <th className="py-2 px-2 font-medium text-center">H</th>
-                        <th className="py-2 px-2 font-medium text-right">Ksh (30)</th>
-                        <th className="py-2 px-2 font-medium text-right">Uch (20)</th>
-                        <th className="py-2 px-2 font-medium text-right">Had (15)</th>
-                        <th className="py-2 px-2 font-medium text-right">D3 (10)</th>
-                        <th className="py-2 px-2 font-medium text-right">D9 (5)</th>
-                        <th className="py-2 px-2 font-medium text-right text-[#D4A853]">
-                          Vishwa (20)
-                        </th>
-                        <th className="py-2 pl-2 pr-3 font-medium">Tier</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#1A2230]">
-                      {CLASSICAL_SEVEN.map((pid) => {
-                        const r = tajika.panchaVargiyaBala[pid];
-                        const isVarshesha = tajika.varshesha.lord === pid;
-                        return (
-                          <tr
-                            key={pid}
-                            onMouseEnter={() => onHoverPlanet(pid)}
-                            onMouseLeave={() => onHoverPlanet(null)}
-                            className={
-                              isVarshesha
-                                ? 'bg-[#D4A853]/12'
-                                : hoveredPlanet === pid
-                                  ? 'bg-[#172030]'
-                                  : 'hover:bg-[#151C28]'
-                            }
-                          >
-                            <td className="sticky left-0 z-10 bg-[#11161F] py-2 pl-3 pr-2 font-medium text-[#EAE4D7] whitespace-nowrap">
-                              {pid}
-                              {isVarshesha && (
-                                <span className="ml-1.5 font-mono text-[10px] text-[#F2D184]">
-                                  ★ VL
-                                </span>
-                              )}
-                            </td>
-                            <td className="py-2 px-2 text-center font-mono text-[#9DA6B5]">
-                              H{r.houseInVarsha}
-                            </td>
-                            <td className="py-2 px-2 text-right font-mono tabular-nums text-[#C8CFD9]">
-                              {r.kshetraBala.toFixed(1)}
-                            </td>
-                            <td className="py-2 px-2 text-right font-mono tabular-nums text-[#C8CFD9]">
-                              {r.uchchaBala.toFixed(2)}
-                            </td>
-                            <td
-                              className="py-2 px-2 text-right font-mono tabular-nums text-[#C8CFD9]"
-                              title={`Hadda Lord: ${r.haddaLord}`}
-                            >
-                              {r.haddaBala.toFixed(1)}
-                            </td>
-                            <td className="py-2 px-2 text-right font-mono tabular-nums text-[#C8CFD9]">
-                              {r.drekkanaBala.toFixed(1)}
-                            </td>
-                            <td className="py-2 px-2 text-right font-mono tabular-nums text-[#C8CFD9]">
-                              {r.navamshaBala.toFixed(2)}
-                            </td>
-                            <td className="py-2 px-2 text-right font-mono tabular-nums font-semibold text-[#F2D184]">
-                              {r.vishwaBala.toFixed(2)}
-                            </td>
-                            <td
-                              className={`py-2 pl-2 pr-3 font-mono text-[11px] font-medium whitespace-nowrap ${getVishwaTierClass(
-                                r.tier
-                              )}`}
-                            >
-                              {r.tier}
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              </section>
-
-              {/* Panchadhikari (5 Office-Bearers) Table */}
-              <section className="bg-[#11161F] border border-[#222B3A] rounded-lg p-4 sm:p-5 space-y-3">
-                <h3 className="font-serif text-base font-semibold text-[#F5EFE3]">
-                  Panchadhikari (Five Office-Bearers)
-                </h3>
-                <div className="overflow-x-auto overscroll-x-contain rounded-md border border-[#1E2736]">
-                  <table className="w-full text-left border-collapse text-xs">
-                    <thead>
-                      <tr className="bg-[#0D1119] border-b border-[#1E2736] text-[10px] uppercase tracking-wider text-[#7D889B]">
-                        <th className="sticky left-0 z-10 bg-[#0D1119] py-2 pl-3 pr-2 font-medium">
-                          Office
-                        </th>
-                        <th className="py-2 px-2 font-medium">Lord</th>
-                        <th className="py-2 px-2 font-medium">Varsha Pos</th>
-                        <th className="py-2 px-2 font-medium">Tajika Aspect to Lagna</th>
-                        <th className="py-2 pl-2 pr-3 font-medium text-right">
-                          Vishwa Bala
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#1A2230]">
-                      {tajika.panchadhikari.map((c) => (
-                        <tr
-                          key={c.role}
-                          className={
-                            c.isVarshesha ? 'bg-[#D4A853]/12' : 'hover:bg-[#151C28]'
-                          }
-                        >
-                          <td className="sticky left-0 z-10 bg-[#11161F] py-2 pl-3 pr-2 font-medium text-[#EAE4D7] whitespace-nowrap">
-                            {c.role}
-                          </td>
-                          <td className="py-2 px-2 font-semibold text-[#F2D184] whitespace-nowrap">
-                            {c.lord}
-                            {c.isVarshesha && (
-                              <span className="ml-1.5 font-mono text-[10px] text-[#6EE7B7]">
-                                [Varshesha]
-                              </span>
-                            )}
-                          </td>
-                          <td className="py-2 px-2 text-[#C8CFD9] whitespace-nowrap">
-                            {c.signName} (H{c.houseInVarsha})
-                          </td>
-                          <td
-                            className={`py-2 px-2 whitespace-nowrap ${
-                              c.aspectsVarshaLagna ? 'text-[#6EE7B7]' : 'text-[#7D889B]'
-                            }`}
-                          >
-                            {c.aspectLabel}
-                          </td>
-                          <td className="py-2 pl-2 pr-3 text-right font-mono tabular-nums text-[#EAE4D7] whitespace-nowrap">
-                            {c.vishwaBala.toFixed(2)} ({c.tier})
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </section>
-            </div>
-          </div>
-
-          {/* Orb-Based Tajika Yogas */}
-          <section className="bg-[#11161F] border border-[#222B3A] rounded-lg p-4 sm:p-5 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-[#D4A853]" aria-hidden="true" />
-                <h3 className="font-serif text-base font-semibold text-[#F5EFE3]">
-                  Tajika Yogas ({tajika.tajikaYogas.length})
-                </h3>
-              </div>
-              <span className="text-[11px] font-mono text-[#7D889B]">
-                Deeptamsha Orbs: Su 15° · Mo 12° · Ju/Sa 9° · Ma 8° · Me/Ve 7°
-              </span>
-            </div>
-
-            {tajika.tajikaYogas.length === 0 ? (
-              <p className="text-xs text-[#8D97A7]">
-                No planetary pairs lie within Deeptamsha Tajika aspect orbs in this solar return chart.
-              </p>
-            ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
-                {tajika.tajikaYogas.map((y) => (
-                  <div
-                    key={y.id}
-                    className="bg-[#0D1119] border border-[#1E2736] rounded-md p-3 space-y-1.5"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span
-                        className={`text-xs font-semibold ${
-                          y.type === 'Kamboola' || y.type === 'Nakta' || y.type === 'Yamaya'
-                            ? 'text-[#F2D184]'
-                            : y.type === 'Ithasala'
-                              ? 'text-[#6EE7B7]'
-                              : 'text-[#FCA5A5]'
-                        }`}
-                      >
-                        {y.type} · {y.planets.join('–')}
-                      </span>
-                      <span className="font-mono text-[10px] text-[#8D97A7]">
-                        Δ {y.orbDiffDeg.toFixed(1)}° / {y.maxOrbDeg.toFixed(1)}°
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-[#B7C0CE] leading-relaxed">
-                      {y.summary}
-                    </p>
-                  </div>
-                ))}
-              </div>
-            )}
-          </section>
-
-          {/* 4 Sub-Tabs: A73 True-Sun Grid, Mudda Dasha, Patyayini Dasha, 20 Sahamas */}
-          <section className="bg-[#11161F] border border-[#222B3A] rounded-lg p-4 sm:p-5 space-y-4">
-            <div
-              role="tablist"
-              aria-label="Varshaphala sub-modules"
-              className="flex flex-wrap gap-1.5 border-b border-[#1D2533] pb-3"
-            >
-              {[
-                { id: 'a73' as const, label: 'A73 True-Sun Grid (Masa → Pratyantara → Sookshma)' },
-                { id: 'mudda' as const, label: 'Mudda Dasha (MD → AD → PD)' },
-                { id: 'patyayini' as const, label: 'Patyayini Dasha (MD → AD)' },
-                { id: 'sahamas' as const, label: '20 Tajika Sahamas' },
-              ].map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={varshaSubTab === t.id}
-                  onClick={() => setVarshaSubTab(t.id)}
-                  className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
-                    varshaSubTab === t.id
-                      ? 'bg-[#D4A853]/18 text-[#F2D184] border border-[#D4A853]/45'
-                      : 'bg-[#0D1119] text-[#9DA6B5] border border-[#222B3A] hover:text-[#EAE4D7]'
-                  }`}
-                >
-                  {t.label}
-                </button>
-              ))}
-            </div>
-
-            {/* SUB-TAB 1: A73 TRUE-SUN ASTRONOMICAL GRID */}
-            {varshaSubTab === 'a73' && (
-              <div className="space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="text-xs text-[#9DA6B5]">
-                    Select any of the 12 Solar Masas (30° True-Sun steps), then click any{' '}
-                    <span className="text-rose-400 font-medium">Pratyantara (2.5°)</span> or{' '}
-                    <span className="text-[#EAE4D7] font-medium">Sookshma (0°12&apos;30&quot;)</span>{' '}
-                    cell to cast its exact Sub-Period Tajika Chart.
-                  </div>
-                </div>
-
-                {/* 12 Masa Buttons */}
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
-                  {tajika.a73Masas.map((m, idx) => {
-                    const active = idx === selectedMasaIdx;
-                    return (
-                      <button
-                        key={m.masaNumber}
-                        type="button"
-                        onClick={() => {
-                          setSelectedMasaIdx(idx);
-                          setSubPeriodSelection({
-                            label: `Masa ${m.masaNumber} Pravesh`,
-                            subtitle: `${m.startDisplay} · True Sun ${formatSunDeg(
-                              m.targetSunLon
-                            )} · Masa Muntha: ${m.munthaSignName}`,
-                            jdUT: m.startJD,
-                          });
-                        }}
-                        className={`text-left p-2.5 rounded-md border transition-colors ${
-                          active
-                            ? 'bg-[#D4A853]/16 border-[#D4A853]/60 text-[#F5EFE3]'
-                            : 'bg-[#0D1119] border-[#1E2736] text-[#B7C0CE] hover:border-[#34425B]'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between text-[11px] font-mono">
-                          <span className={active ? 'text-[#F2D184] font-semibold' : 'text-[#D4A853]'}>
-                            M{m.masaNumber}
-                          </span>
-                          <span className="text-[#7D889B]">{m.durationDays.toFixed(1)}d</span>
-                        </div>
-                        <div className="font-mono text-[11px] tabular-nums text-[#EAE4D7] mt-0.5">
-                          {m.startDisplay.slice(0, 10)}
-                        </div>
-                        <div className="text-[10px] text-[#7D889B] truncate">
-                          {m.startDisplay.slice(11, 16)} · {m.munthaSignName}
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {/* 12 x 12 Pratyantara (Crimson) -> Sookshma Grid */}
-                <div className="overflow-x-auto overscroll-x-contain rounded-md border border-[#1E2736]">
-                  <table className="w-full text-left border-collapse text-[11px]">
-                    <thead>
-                      <tr className="bg-[#0D1119] border-b border-[#1E2736] text-[10px] uppercase tracking-wider text-[#7D889B]">
-                        <th className="sticky left-0 z-10 bg-[#0D1119] py-2 pl-3 pr-2 font-medium whitespace-nowrap text-rose-400">
-                          Pratyantara (2.5°)
-                        </th>
-                        {Array.from({ length: 12 }, (_, idx) => (
-                          <th
-                            key={idx}
-                            className="py-2 px-1.5 font-mono font-medium text-center whitespace-nowrap"
-                          >
-                            S{idx + 1}
-                          </th>
                         ))}
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#1A2230]">
-                      {a73Grid.pratyantaras.map((row) => (
-                        <tr key={row.pratyantaraNumber} className="hover:bg-[#151C28]/70">
-                          <td className="sticky left-0 z-10 bg-[#11161F] py-1.5 pl-2.5 pr-2 border-r border-[#1E2736] whitespace-nowrap">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setSubPeriodSelection({
-                                  label: `M${activeMasaItem.masaNumber} · Pratyantara ${row.pratyantaraNumber}`,
-                                  subtitle: `${row.startDisplay} · True Sun ${formatSunDeg(
-                                    row.targetSunLon
-                                  )}`,
-                                  jdUT: row.startJD,
-                                })
-                              }
-                              className="text-left px-2 py-1 rounded bg-rose-500/12 border border-rose-500/35 hover:border-rose-400 transition-colors w-full"
-                            >
-                              <div className="font-mono font-semibold text-rose-300">
-                                P{row.pratyantaraNumber} · {row.shortDate}
-                              </div>
-                              <div className="font-mono text-[10px] text-rose-200/75">
-                                {row.shortTime} · {formatSunDeg(row.targetSunLon)}
-                              </div>
-                            </button>
-                          </td>
-                          {row.sookshmas.map((cell) => {
-                            const isSelected =
-                              subPeriodSelection &&
-                              Math.abs(subPeriodSelection.jdUT - cell.jdUT) < 1e-6;
-                            return (
-                              <td key={cell.sookshmaNumber} className="p-1 text-center">
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setSubPeriodSelection({
-                                      label: `M${activeMasaItem.masaNumber} · P${row.pratyantaraNumber} · S${cell.sookshmaNumber}`,
-                                      subtitle: `${cell.display} · True Sun ${formatSunDeg(
-                                        cell.targetSunLon
-                                      )}`,
-                                      jdUT: cell.jdUT,
-                                    })
-                                  }
-                                  title={`${cell.display} (True Sun ${formatSunDeg(
-                                    cell.targetSunLon
-                                  )}) — Click to cast Sub-Period Chart`}
-                                  className={`px-1.5 py-1 rounded font-mono tabular-nums transition-colors w-full whitespace-nowrap ${
-                                    isSelected
-                                      ? 'bg-[#D4A853] text-[#0B0E14] font-semibold'
-                                      : cell.sookshmaNumber === 1
-                                        ? 'bg-rose-500/10 text-rose-200 hover:bg-rose-500/20'
-                                        : 'bg-[#0D1119] text-[#C8CFD9] hover:bg-[#1B2435] hover:text-[#F5EFE3]'
-                                  }`}
-                                >
-                                  <div>{cell.shortDate}</div>
-                                  <div className="text-[10px] opacity-80">{cell.shortTime}</div>
-                                </button>
-                              </td>
-                            );
-                          })}
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-
-                {/* Click-to-Cast Sub-Period Tajika Chart Preview */}
-                {subPeriodChartBundle && (
-                  <div className="bg-[#0D1119] border border-[#D4A853]/45 rounded-lg p-4 space-y-4">
-                    <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div>
-                        <div className="text-[11px] uppercase tracking-wider font-mono text-[#D4A853]">
-                          A73 Sub-Period Tajika Chart
-                        </div>
-                        <h4 className="font-serif text-base font-semibold text-[#F5EFE3]">
-                          {subPeriodChartBundle.label}
-                        </h4>
-                        <p className="text-xs font-mono text-[#9DA6B5]">
-                          {subPeriodChartBundle.subtitle}
-                        </p>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => setSubPeriodSelection(null)}
-                        aria-label="Close sub-period chart preview"
-                        className="p-1.5 rounded-md border border-[#283244] text-[#9DA6B5] hover:text-[#F5EFE3] hover:border-[#D4A853]/50"
-                      >
-                        <X className="w-4 h-4" />
-                      </button>
-                    </div>
-
-                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-                      <div className="lg:col-span-5 max-w-[340px] mx-auto w-full">
-                        <VedicChartSvg
-                          chart={subPeriodChartBundle.chart}
-                          vargaData={subPeriodChartBundle.varga}
-                          style={chartStyle}
-                          hoveredPlanet={hoveredPlanet}
-                          onHoverPlanet={onHoverPlanet}
-                        />
-                      </div>
-                      <div className="lg:col-span-7 overflow-x-auto overscroll-x-contain rounded-md border border-[#1E2736]">
-                        <table className="w-full text-left border-collapse text-xs">
-                          <thead>
-                            <tr className="bg-[#11161F] border-b border-[#1E2736] text-[10px] uppercase tracking-wider text-[#7D889B]">
-                              <th className="sticky left-0 z-10 bg-[#11161F] py-2 pl-3 pr-2 font-medium">
-                                Body
-                              </th>
-                              <th className="py-2 px-2 font-medium">Sign</th>
-                              <th className="py-2 px-2 font-medium text-right">Degree</th>
-                              <th className="py-2 pl-2 pr-3 font-medium">Nakshatra</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-[#1A2230]">
-                            <tr className="bg-[#D4A853]/8">
-                              <td className="sticky left-0 z-10 bg-[#0D1119] py-1.5 pl-3 pr-2 font-semibold text-[#F2D184]">
-                                Lagna
-                              </td>
-                              <td className="py-1.5 px-2 text-[#F5EFE3]">
-                                {subPeriodChartBundle.chart.ascendant.signName}
-                              </td>
-                              <td className="py-1.5 px-2 text-right font-mono tabular-nums text-[#EAE4D7]">
-                                {formatDMS(subPeriodChartBundle.chart.ascendant.degreeInSign)}
-                              </td>
-                              <td className="py-1.5 pl-2 pr-3 text-[#9DA6B5]">
-                                {subPeriodChartBundle.chart.ascendant.nakshatraName} P
-                                {subPeriodChartBundle.chart.ascendant.pada}
-                              </td>
-                            </tr>
-                            {subPeriodChartBundle.chart.planets.map((p) => (
-                              <tr key={p.id}>
-                                <td className="sticky left-0 z-10 bg-[#0D1119] py-1.5 pl-3 pr-2 font-medium text-[#EAE4D7] whitespace-nowrap">
-                                  {p.id}
-                                  {p.isRetrograde && (
-                                    <span className="ml-1 font-mono text-[10px] text-[#E07A5F]">
-                                      (R)
-                                    </span>
-                                  )}
-                                </td>
-                                <td className="py-1.5 px-2 text-[#C8CFD9] whitespace-nowrap">
-                                  {p.signName}
-                                </td>
-                                <td className="py-1.5 px-2 text-right font-mono tabular-nums text-[#C8CFD9] whitespace-nowrap">
-                                  {formatDMS(p.degreeInSign)}
-                                </td>
-                                <td className="py-1.5 pl-2 pr-3 text-[#9DA6B5] whitespace-nowrap">
-                                  {p.nakshatraName} P{p.pada}
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    </div>
+                    )}
                   </div>
                 )}
               </div>
-            )}
+            </div>
 
-            {/* SUB-TAB 2: MUDDA DASHA (MD -> AD -> PD) */}
-            {varshaSubTab === 'mudda' && (
-              <div className="space-y-4">
-                <div className="text-xs text-[#9DA6B5]">
-                  Annual Vimshottari starting from{' '}
-                  <strong className="text-[#F2D184]">{tajika.muddaDasha.startLord}</strong>{' '}
-                  (remainder code {tajika.muddaDasha.remainderCode}), scaled across{' '}
-                  <span className="font-mono text-[#EAE4D7]">
-                    {tajika.yearSpanDays.toFixed(3)} days
-                  </span>
-                  . Click any Mahadasha → Antardasha to drill down into Pratyantardashas.
+            {/* VPC Exact Astronomical Summary Strip */}
+            <div className="pt-2.5 border-t border-[#1D2533] grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+              <div>
+                <div className="text-[10.5px] uppercase tracking-wider text-[#7D889B]">
+                  VPC Ingress ({utcLabel})
                 </div>
-
-                <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-                  {/* Column 1: Mahadasha */}
-                  <div className="border border-[#1E2736] rounded-md overflow-hidden">
-                    <div className="bg-[#0D1119] px-3 py-2 text-[11px] font-mono uppercase tracking-wider text-[#D4A853] border-b border-[#1E2736]">
-                      1. Mahadasha (9)
-                    </div>
-                    <div className="divide-y divide-[#1A2230]">
-                      {tajika.muddaDasha.mahadashas.map((md, idx) => {
-                        const active = idx === selectedMuddaMdIdx;
-                        return (
-                          <button
-                            key={md.lord}
-                            type="button"
-                            onClick={() => {
-                              setSelectedMuddaMdIdx(idx);
-                              setSelectedMuddaAdIdx(0);
-                            }}
-                            className={`w-full text-left px-3 py-2 text-xs flex items-center justify-between gap-2 transition-colors ${
-                              active
-                                ? 'bg-[#D4A853]/16 text-[#F5EFE3]'
-                                : 'hover:bg-[#151C28] text-[#C8CFD9]'
-                            }`}
-                          >
-                            <div>
-                              <div className="font-semibold flex items-center gap-1.5">
-                                {md.lord}
-                                <span className="font-mono text-[10px] text-[#8D97A7]">
-                                  ({formatDurationDaysCompact(md.durationDays)})
-                                </span>
-                              </div>
-                              <div className="font-mono text-[10px] text-[#7D889B] tabular-nums">
-                                {md.startDisplay.slice(0, 10)} → {md.endDisplay.slice(0, 10)}
-                              </div>
-                            </div>
-                            <ChevronRight className="w-3.5 h-3.5 text-[#7D889B]" />
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  {/* Column 2: Antardasha */}
-                  <div className="border border-[#1E2736] rounded-md overflow-hidden">
-                    <div className="bg-[#0D1119] px-3 py-2 text-[11px] font-mono uppercase tracking-wider text-[#93C5FD] border-b border-[#1E2736]">
-                      2. Antardasha ({activeMuddaMd.lord})
-                    </div>
-                    <div className="divide-y divide-[#1A2230]">
-                      {activeMuddaMd.antardashas.map((ad, idx) => {
-                        const active = idx === selectedMuddaAdIdx;
-                        return (
-                          <button
-                            key={`${activeMuddaMd.lord}-${ad.lord}`}
-                            type="button"
-                            onClick={() => setSelectedMuddaAdIdx(idx)}
-                            className={`w-full text-left px-3 py-2 text-xs flex items-center justify-between gap-2 transition-colors ${
-                              active
-                                ? 'bg-[#3B82F6]/16 text-[#F5EFE3]'
-                                : 'hover:bg-[#151C28] text-[#C8CFD9]'
-                            }`}
-                          >
-                            <div>
-                              <div className="font-semibold flex items-center gap-1.5">
-                                {activeMuddaMd.abbr}–{ad.lord}
-                                <span className="font-mono text-[10px] text-[#8D97A7]">
-                                  ({formatDurationDaysCompact(ad.durationDays)})
-                                </span>
-                              </div>
-                              <div className="font-mono text-[10px] text-[#7D889B] tabular-nums">
-                                {ad.startDisplay.slice(0, 16)} → {ad.endDisplay.slice(5, 16)}
-                              </div>
-                            </div>
-                            <ChevronRight className="w-3.5 h-3.5 text-[#7D889B]" />
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  {/* Column 3: Pratyantardasha */}
-                  <div className="border border-[#1E2736] rounded-md overflow-hidden">
-                    <div className="bg-[#0D1119] px-3 py-2 text-[11px] font-mono uppercase tracking-wider text-[#6EE7B7] border-b border-[#1E2736]">
-                      3. Pratyantardasha ({activeMuddaMd.abbr}–{activeMuddaAd.abbr})
-                    </div>
-                    <div className="divide-y divide-[#1A2230]">
-                      {activeMuddaAd.pratyantardashas.map((pd) => (
-                        <div
-                          key={`${activeMuddaAd.lord}-${pd.lord}`}
-                          className="px-3 py-2 text-xs text-[#C8CFD9]"
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-medium text-[#EAE4D7]">
-                              {activeMuddaMd.abbr}–{activeMuddaAd.abbr}–{pd.lord}
-                            </span>
-                            <span className="font-mono text-[10px] text-[#8D97A7]">
-                              {formatDurationDaysCompact(pd.durationDays)}
-                            </span>
-                          </div>
-                          <div className="font-mono text-[10px] text-[#7D889B] tabular-nums">
-                            {pd.startDisplay.slice(5, 16)} → {pd.endDisplay.slice(5, 16)}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
+                <div className="font-mono tabular-nums font-semibold text-[#F2D184] mt-0.5">
+                  {parashari.varshaPraveshDisplay}
                 </div>
               </div>
-            )}
-
-            {/* SUB-TAB 3: PATYAYINI DASHA (MD -> AD) */}
-            {varshaSubTab === 'patyayini' && (
-              <div className="space-y-4">
-                <div className="text-xs text-[#9DA6B5]">
-                  7 classical planets + Varsha Lagna sorted ascending by Krishnamsha (degree-in-sign; max ={' '}
-                  <span className="font-mono text-[#F2D184]">
-                    {tajika.patyayiniDasha.maxKrishnamshaDeg.toFixed(2)}°
-                  </span>
-                  ). Click any Mahadasha row to inspect its Antardashas.
+              <div>
+                <div className="text-[10.5px] uppercase tracking-wider text-[#7D889B]">
+                  Natal True Sun Return
                 </div>
+                <div className="font-mono tabular-nums text-[#F5EFE3] mt-0.5">
+                  {formatSunDeg(parashari.natalSunLon)}{' '}
+                  <span className="text-[10.5px] text-[#6EE7B7]">
+                    (Δ {parashari.convergenceResidualArcsec.toFixed(4)}&Prime;)
+                  </span>
+                </div>
+              </div>
+              <div>
+                <div className="text-[10.5px] uppercase tracking-wider text-[#7D889B]">
+                  VPC Lagna · Solar Year Span
+                </div>
+                <div className="text-[#EAE4D7] mt-0.5">
+                  {parashari.vpcChart.ascendant.signName}{' '}
+                  <span className="font-mono tabular-nums text-[#9DA6B5]">
+                    {formatDMS(parashari.vpcChart.ascendant.degreeInSign)} ·{' '}
+                    {parashari.yearSpanDays.toFixed(2)}d
+                  </span>
+                </div>
+              </div>
+              <div>
+                <div className="text-[10.5px] uppercase tracking-wider text-[#7D889B]">
+                  Cast Location
+                </div>
+                <div className="text-[#C8CFD9] truncate mt-0.5 flex items-center gap-1">
+                  <MapPin className="w-3 h-3 text-[#D4A853] shrink-0" />
+                  <span className="truncate">{parashari.location.locationName}</span>
+                </div>
+              </div>
+            </div>
+          </section>
 
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-                  <div className="lg:col-span-7 overflow-x-auto overscroll-x-contain rounded-md border border-[#1E2736]">
+          {/* 3-Tier Pravesha Navigator: Tier 1 VPC -> Tier 2 12 MPCs -> Tier 3 12 PPCs */}
+          <section className="bg-[#11161F] border border-[#222B3A] rounded-lg p-4 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="font-serif text-base font-semibold text-[#F5EFE3]">
+                  3-Tier Parashari Pravesha Navigator (VPC → MPC → PPC)
+                </h3>
+                <p className="text-xs text-[#8D97A7]">
+                  Click VPC (annual), any of the 12 MPCs (+30° monthly), or any of the 12 PPCs (+2.5° ~2.5-day) to inspect its Sripati Bhava Chalita chart below.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActivePravesha(null)}
+                className={`px-3 py-1.5 rounded-md border text-xs font-mono whitespace-nowrap transition-colors ${
+                  inspectedPravesha.selection.tier === 'VPC'
+                    ? 'bg-[#D4A853]/20 border-[#D4A853]/50 text-[#F2D184] font-semibold'
+                    : 'bg-[#0D1119] border-[#283244] text-[#CBD3DF] hover:border-[#D4A853]/45 hover:text-[#F2D184]'
+                }`}
+              >
+                VPC · Year {parashari.runningYearNumber} ({parashari.varshaPraveshDate})
+              </button>
+            </div>
+
+            {/* Tier 2: 12 MPCs (Maasa Pravesha Chakras) */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-[11px] text-[#8D97A7]">
+                <span className="uppercase tracking-wider font-medium">
+                  Tier 2 · 12 Maasa Pravesha Chakras (MPC · Natal Sun + k × 30°)
+                </span>
+                <span className="font-mono text-[#7D889B]">
+                  Active MPC #{activeMpcItem.masaNumber} of 12
+                </span>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2">
+                {parashari.mpcs.map((mpc, idx) => {
+                  const isMpcSelected = selectedMpcIdx === idx;
+                  const isMpcInspected =
+                    inspectedPravesha.selection.tier === 'MPC' &&
+                    inspectedPravesha.selection.code === `MPC ${mpc.masaNumber}`;
+                  return (
+                    <button
+                      key={`mpc-${mpc.masaNumber}`}
+                      type="button"
+                      onClick={() => {
+                        setSelectedMpcIdx(idx);
+                        setActivePravesha({
+                          tier: 'MPC',
+                          code: `MPC ${mpc.masaNumber}`,
+                          label: `Maasa Pravesha Chakra · Month ${mpc.masaNumber}`,
+                          subtitle: `Natal Sun + ${(mpc.masaNumber - 1) * 30}° (${formatSunDeg(
+                            mpc.targetSunLon
+                          )})`,
+                          jdUT: mpc.startJD,
+                          targetSunLon: mpc.targetSunLon,
+                          displayTime: mpc.startDisplay,
+                        });
+                      }}
+                      className={`text-left rounded-md border px-2.5 py-2 transition-colors ${
+                        isMpcInspected
+                          ? 'bg-[#D4A853]/18 border-[#D4A853]/60 text-[#F2D184]'
+                          : isMpcSelected
+                            ? 'bg-[#172030] border-[#D4A853]/35 text-[#F5EFE3]'
+                            : 'bg-[#0D1119] border-[#1E2736] text-[#CBD3DF] hover:border-[#324056]'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="font-mono text-xs font-semibold">
+                          MPC {mpc.masaNumber}
+                        </span>
+                        <span className="font-mono text-[10px] text-[#8D97A7]">
+                          +{(mpc.masaNumber - 1) * 30}°
+                        </span>
+                      </div>
+                      <div className="font-mono tabular-nums text-[10.5px] text-[#9DA6B5] mt-1">
+                        {mpc.startDisplay.slice(0, 10)}
+                      </div>
+                      <div className="font-mono tabular-nums text-[10px] text-[#7D889B]">
+                        {formatSunDeg(mpc.targetSunLon)} · {mpc.durationDays.toFixed(1)}d
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Tier 3: 12 PPCs (Pratyantara Pravesha Chakras for Selected MPC) */}
+            <div className="space-y-1.5 pt-2 border-t border-[#1D2533]">
+              <div className="flex items-center justify-between text-[11px] text-[#8D97A7]">
+                <span className="uppercase tracking-wider font-medium">
+                  Tier 3 · 12 Pratyantara Pravesha Chakras (PPC · MPC {activeMpcItem.masaNumber} Sun + m × 2.5°)
+                </span>
+                <span className="font-mono text-[#7D889B]">
+                  ~2.54d each · Click any PPC to cast Bhava Chalita
+                </span>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2">
+                {a73Grid.pratyantaras.map((ppc) => {
+                  const ppcCode = `MPC ${activeMpcItem.masaNumber} · PPC ${ppc.pratyantaraNumber}`;
+                  const isPpcInspected =
+                    inspectedPravesha.selection.tier === 'PPC' &&
+                    inspectedPravesha.selection.code === ppcCode;
+                  const durDays = ppc.endJD - ppc.startJD;
+                  return (
+                    <button
+                      key={`ppc-${activeMpcItem.masaNumber}-${ppc.pratyantaraNumber}`}
+                      type="button"
+                      onClick={() =>
+                        setActivePravesha({
+                          tier: 'PPC',
+                          code: ppcCode,
+                          label: `Pratyantara Pravesha · MPC ${activeMpcItem.masaNumber} / PPC ${ppc.pratyantaraNumber}`,
+                          subtitle: `MPC ${activeMpcItem.masaNumber} Sun + ${(
+                            (ppc.pratyantaraNumber - 1) *
+                            2.5
+                          ).toFixed(1)}° (${formatSunDeg(ppc.targetSunLon)})`,
+                          jdUT: ppc.startJD,
+                          targetSunLon: ppc.targetSunLon,
+                          displayTime: ppc.startDisplay,
+                        })
+                      }
+                      className={`text-left rounded-md border px-2.5 py-1.5 transition-colors ${
+                        isPpcInspected
+                          ? 'bg-[#D4A853]/18 border-[#D4A853]/60 text-[#F2D184]'
+                          : 'bg-[#0B0E14] border-[#1E2736] text-[#CBD3DF] hover:border-[#34435A]'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="font-mono text-[11px] font-semibold">
+                          PPC {ppc.pratyantaraNumber}
+                        </span>
+                        <span className="font-mono text-[10px] text-[#7D889B]">
+                          {formatDurationDaysCompact(durDays)}
+                        </span>
+                      </div>
+                      <div className="font-mono tabular-nums text-[10.5px] text-[#9DA6B5] mt-0.5">
+                        {ppc.shortDate} {ppc.shortTime}
+                      </div>
+                      <div className="font-mono tabular-nums text-[10px] text-[#7D889B]">
+                        {formatSunDeg(ppc.targetSunLon)}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </section>
+
+          {/* Active Parashari Pravesha Chart Stage (Sripati Bhava Chalita + Planetary Table + Bhava-Madhya Lords) */}
+          <section className="bg-[#11161F] border border-[#222B3A] rounded-lg p-4 sm:p-5 space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#1D2533] pb-3">
+              <div className="space-y-0.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[10.5px] font-mono uppercase tracking-[0.14em] text-[#D4A853]">
+                    {inspectedPravesha.selection.code}
+                  </span>
+                  <span className="text-[#455063]" aria-hidden="true">
+                    /
+                  </span>
+                  <span className="text-xs text-[#9DA6B5]">
+                    {inspectedPravesha.selection.subtitle}
+                  </span>
+                </div>
+                <h3 className="font-serif text-base sm:text-lg font-semibold text-[#F5EFE3]">
+                  {inspectedPravesha.selection.label}
+                </h3>
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#9DA6B5]">
+                  <span>
+                    Ingress:{' '}
+                    <strong className="font-mono tabular-nums text-[#F2D184]">
+                      {inspectedPravesha.selection.displayTime}
+                    </strong>{' '}
+                    ({utcLabel})
+                  </span>
+                  <span>
+                    Lagna:{' '}
+                    <strong className="text-[#F5EFE3]">
+                      {inspectedPravesha.chart.ascendant.signName}
+                    </strong>{' '}
+                    <span className="font-mono tabular-nums">
+                      {formatDMS(inspectedPravesha.chart.ascendant.degreeInSign)}
+                    </span>
+                  </span>
+                  <span>
+                    True Sun:{' '}
+                    <span className="font-mono tabular-nums text-[#EAE4D7]">
+                      {formatSunDeg(inspectedPravesha.chart.planets[0].longitude)}
+                    </span>
+                  </span>
+                </div>
+              </div>
+
+              <div className="inline-flex rounded-md border border-[#283244] bg-[#0D1119] p-0.5 text-xs">
+                {(
+                  [
+                    { id: 'BHAVA', label: 'Sripati Bhava' },
+                    { id: 'D1', label: 'D1 Rashi' },
+                    { id: 'D9', label: 'D9 Ancient' },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setChartMode(opt.id)}
+                    className={`px-2.5 py-1 rounded whitespace-nowrap transition-colors ${
+                      chartMode === opt.id
+                        ? 'bg-[#D4A853]/20 text-[#F2D184] border border-[#D4A853]/45'
+                        : 'text-[#8D97A7] hover:text-[#EAE4D7] border border-transparent'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+              {/* Left: Kashi North Indian Sripati Bhava Chalita Chart */}
+              <div className="lg:col-span-5 bg-[#0D1119] border border-[#1E2736] rounded-lg p-3.5 space-y-2.5">
+                <div className="max-w-[390px] mx-auto">
+                  <VedicChartSvg
+                    chart={inspectedPravesha.chart}
+                    vargaData={activeVargaData}
+                    hoveredPlanet={hoveredPlanet}
+                    onHoverPlanet={onHoverPlanet}
+                  />
+                </div>
+                <div className="pt-2 border-t border-[#1A2230] flex items-center justify-between text-[11px] text-[#8D97A7]">
+                  <span>
+                    {inspectedPravesha.chart.panchanga.vara} ·{' '}
+                    {inspectedPravesha.chart.panchanga.tithiName}
+                  </span>
+                  <span className="font-mono text-[#D4A853]">
+                    * Sripati Bhava Shift
+                  </span>
+                </div>
+              </div>
+
+              {/* Right: Planetary Table + Bhava-Madhya Lords */}
+              <div className="lg:col-span-7 space-y-4">
+                <div className="bg-[#0D1119] border border-[#1E2736] rounded-lg overflow-hidden">
+                  <div className="overflow-x-auto">
                     <table className="w-full text-left border-collapse text-xs">
                       <thead>
-                        <tr className="bg-[#0D1119] border-b border-[#1E2736] text-[10px] uppercase tracking-wider text-[#7D889B]">
-                          <th className="sticky left-0 z-10 bg-[#0D1119] py-2 pl-3 pr-2 font-medium">
-                            Body (MD)
+                        <tr className="bg-[#11161F] border-b border-[#1E2736] text-[10px] uppercase tracking-wider text-[#7D889B]">
+                          <th className="py-2 pl-3 pr-2 font-medium">Graha</th>
+                          <th className="py-2 px-2 font-medium">Sign &amp; Deg</th>
+                          <th className="py-2 px-2 font-medium text-center">
+                            Bhava
                           </th>
-                          <th className="py-2 px-2 font-medium text-right">Krishnamsha</th>
-                          <th className="py-2 px-2 font-medium text-right">Patyamsha</th>
-                          <th className="py-2 px-2 font-medium text-right">Duration</th>
-                          <th className="py-2 pl-2 pr-3 font-medium">Span</th>
+                          <th className="py-2 px-2 font-medium">Nakshatra</th>
+                          <th className="py-2 pl-2 pr-3 font-medium text-right">
+                            Uchchadi
+                          </th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[#1A2230]">
-                        {tajika.patyayiniDasha.mahadashas.map((md, idx) => {
-                          const active = idx === selectedPatMdIdx;
+                        <tr className="bg-[#141A25]/60">
+                          <td className="py-1.5 pl-3 pr-2 font-semibold text-[#F2D184] whitespace-nowrap">
+                            Lagna
+                          </td>
+                          <td className="py-1.5 px-2 whitespace-nowrap text-[#F5EFE3]">
+                            {RASHI_NAMES[inspectedPravesha.chart.ascendant.signIndex].abbr}{' '}
+                            <span className="font-mono tabular-nums text-[#C8CFD9]">
+                              {formatDMS(inspectedPravesha.chart.ascendant.degreeInSign)}
+                            </span>
+                          </td>
+                          <td className="py-1.5 px-2 text-center font-mono text-[#F2D184]">
+                            H1
+                          </td>
+                          <td className="py-1.5 px-2 whitespace-nowrap text-[#9DA6B5]">
+                            {inspectedPravesha.chart.ascendant.nakshatraName} P
+                            {inspectedPravesha.chart.ascendant.pada}
+                          </td>
+                          <td className="py-1.5 pl-2 pr-3 text-right font-mono text-[11px] text-[#7D889B]">
+                            Ascendant
+                          </td>
+                        </tr>
+                        {inspectedPravesha.chart.planets.map((p) => {
+                          const bh = inspectedPravesha.bhavaHouseByPlanet[p.id];
+                          const uch = inspectedPravesha.uchchadi[p.id];
+                          const isHovered = hoveredPlanet === p.id;
                           return (
                             <tr
-                              key={md.bodyId}
-                              onClick={() => setSelectedPatMdIdx(idx)}
-                              className={`cursor-pointer transition-colors ${
-                                active ? 'bg-[#D4A853]/16' : 'hover:bg-[#151C28]'
-                              }`}
+                              key={p.id}
+                              onMouseEnter={() => onHoverPlanet(p.id)}
+                              onMouseLeave={() => onHoverPlanet(null)}
+                              className={
+                                isHovered
+                                  ? 'bg-[#D4A853]/12'
+                                  : 'hover:bg-[#151C28]'
+                              }
                             >
-                              <td className="sticky left-0 z-10 bg-[#11161F] py-2 pl-3 pr-2 font-semibold text-[#EAE4D7] whitespace-nowrap">
-                                {md.bodyId}
+                              <td className="py-1.5 pl-3 pr-2 font-medium text-[#F5EFE3] whitespace-nowrap">
+                                {p.id}
+                                {p.isRetrograde && (
+                                  <span className="ml-1 font-mono text-[10px] text-[#F2D184]">
+                                    (R)
+                                  </span>
+                                )}
                               </td>
-                              <td className="py-2 px-2 text-right font-mono tabular-nums text-[#C8CFD9]">
-                                {md.krishnamshaDeg.toFixed(2)}°
+                              <td className="py-1.5 px-2 whitespace-nowrap text-[#EAE4D7]">
+                                {RASHI_NAMES[p.signIndex].abbr}{' '}
+                                <span className="font-mono tabular-nums text-[#9DA6B5]">
+                                  {formatDMS(p.degreeInSign)}
+                                </span>
                               </td>
-                              <td className="py-2 px-2 text-right font-mono tabular-nums text-[#F2D184]">
-                                {md.patyamshaDeg.toFixed(2)}°
+                              <td className="py-1.5 px-2 text-center font-mono tabular-nums whitespace-nowrap">
+                                <span
+                                  className={
+                                    bh?.shifted
+                                      ? 'text-[#F2D184] font-semibold'
+                                      : 'text-[#C8CFD9]'
+                                  }
+                                >
+                                  H{bh?.house ?? p.bhavaHouse}
+                                  {bh?.shifted ? '*' : ''}
+                                </span>
                               </td>
-                              <td className="py-2 px-2 text-right font-mono tabular-nums text-[#EAE4D7] whitespace-nowrap">
-                                {formatDurationDaysCompact(md.durationDays)}
+                              <td className="py-1.5 px-2 whitespace-nowrap text-[#9DA6B5]">
+                                {p.nakshatraName} P{p.pada}
                               </td>
-                              <td className="py-2 pl-2 pr-3 font-mono text-[11px] tabular-nums text-[#9DA6B5] whitespace-nowrap">
-                                {md.startDisplay.slice(0, 10)} → {md.endDisplay.slice(0, 10)}
+                              <td className="py-1.5 pl-2 pr-3 text-right whitespace-nowrap">
+                                {uch ? (
+                                  <span
+                                    className={`font-mono text-[11px] ${getUchchadiTone(
+                                      uch.code
+                                    )}`}
+                                  >
+                                    {uch.code}{' '}
+                                    <span className="font-sans text-[11px] opacity-90">
+                                      {uch.sanskritLabel}
+                                    </span>
+                                    {uch.isCombust && (
+                                      <span className="ml-1 text-rose-400">
+                                        · Asta
+                                      </span>
+                                    )}
+                                  </span>
+                                ) : (
+                                  <span className="text-[#5C667A]">—</span>
+                                )}
                               </td>
                             </tr>
                           );
@@ -1219,100 +841,153 @@ export const VarshaphalaPanchangaPanel: React.FC<VarshaphalaPanchangaPanelProps>
                       </tbody>
                     </table>
                   </div>
+                </div>
 
-                  {/* Patyayini Antardasha Breakdown */}
-                  <div className="lg:col-span-5 border border-[#1E2736] rounded-md overflow-hidden">
-                    <div className="bg-[#0D1119] px-3 py-2 text-[11px] font-mono uppercase tracking-wider text-[#6EE7B7] border-b border-[#1E2736]">
-                      Patyayini Antardasha ({activePatMd.bodyId})
-                    </div>
-                    <div className="divide-y divide-[#1A2230]">
-                      {activePatMd.antardashas.map((ad) => (
+                {/* Bhava-Madhya Lords Strip */}
+                <div className="bg-[#0D1119] border border-[#1E2736] rounded-lg p-3.5 space-y-2">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-serif font-semibold text-[#F5EFE3]">
+                      Bhava-Madhya Lords (Sripati Cusps)
+                    </span>
+                    <span className="font-mono text-[10.5px] text-[#7D889B]">
+                      H1–H12 Midpoint &amp; Lord
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 gap-1.5">
+                    {inspectedPravesha.chart.bhavaCusps.map((cusp) => {
+                      const lord = inspectedPravesha.bhavesha.houseLord[cusp.house];
+                      return (
                         <div
-                          key={`${activePatMd.bodyId}-${ad.bodyId}`}
-                          className="px-3 py-2 text-xs flex items-center justify-between gap-2"
+                          key={cusp.house}
+                          className="bg-[#11161F] border border-[#1E2736] rounded px-2 py-1.5 text-[11px]"
                         >
-                          <div>
-                            <div className="font-medium text-[#EAE4D7]">
-                              {activePatMd.abbr}–{ad.bodyId}
-                            </div>
-                            <div className="font-mono text-[10px] text-[#7D889B] tabular-nums">
-                              {ad.startDisplay.slice(5, 16)} → {ad.endDisplay.slice(5, 16)}
-                            </div>
+                          <div className="flex items-center justify-between font-mono">
+                            <span className="text-[#7D889B]">H{cusp.house}</span>
+                            <span className="text-[#F2D184] font-semibold">
+                              {PLANET_META[lord].abbr}
+                            </span>
                           </div>
-                          <span className="font-mono text-[11px] text-[#C8CFD9]">
-                            {formatDurationDaysCompact(ad.durationDays)}
-                          </span>
+                          <div className="text-[10px] text-[#9DA6B5] font-mono tabular-nums mt-0.5">
+                            {RASHI_NAMES[cusp.signIndex].abbr}{' '}
+                            {(cusp.cusp % 30).toFixed(1)}°
+                          </div>
                         </div>
-                      ))}
-                    </div>
+                      );
+                    })}
                   </div>
                 </div>
               </div>
-            )}
+            </div>
+          </section>
 
-            {/* SUB-TAB 4: 20 CLASSICAL TAJIKA SAHAMAS */}
-            {varshaSubTab === 'sahamas' && (
-              <div className="space-y-3">
-                <div className="text-xs text-[#9DA6B5]">
-                  Computed using{' '}
-                  <strong className="text-[#F2D184]">
-                    {tajika.isDayReturn ? 'Daytime' : 'Nighttime'}
-                  </strong>{' '}
-                  Tajika Neelakanthi formulas (<span className="font-mono">A − B + Asc</span>, adding
-                  +30° whenever Asc lies outside the forward arc B → A).
-                </div>
-
-                <div className="overflow-x-auto overscroll-x-contain rounded-md border border-[#1E2736]">
-                  <table className="w-full text-left border-collapse text-xs">
-                    <thead>
-                      <tr className="bg-[#0D1119] border-b border-[#1E2736] text-[10px] uppercase tracking-wider text-[#7D889B]">
-                        <th className="sticky left-0 z-10 bg-[#0D1119] py-2.5 pl-3 pr-2 font-medium whitespace-nowrap">
-                          Sahama
-                        </th>
-                        <th className="py-2.5 px-2 font-medium whitespace-nowrap">Sign &amp; Deg</th>
-                        <th className="py-2.5 px-2 font-medium text-center">House</th>
-                        <th className="py-2.5 px-2 font-medium">Lord</th>
-                        <th className="py-2.5 px-2 font-medium">Formula</th>
-                        <th className="py-2.5 pl-2 pr-3 font-medium">Signification</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#1A2230]">
-                      {tajika.sahamas.map((s) => (
-                        <tr key={s.name} className="hover:bg-[#151C28]">
-                          <td className="sticky left-0 z-10 bg-[#11161F] py-2 pl-3 pr-2 font-medium text-[#EAE4D7] whitespace-nowrap">
-                            <span className="font-mono text-[10px] text-[#7D889B] mr-1.5">
-                              {String(s.index).padStart(2, '0')}
-                            </span>
-                            {s.name}
-                          </td>
-                          <td className="py-2 px-2 whitespace-nowrap text-[#F5EFE3]">
-                            {s.signName}{' '}
-                            <span className="font-mono tabular-nums text-[#9DA6B5]">
-                              {formatDMS(s.degreeInSign)}
-                            </span>
-                          </td>
-                          <td className="py-2 px-2 text-center font-mono text-[#F2D184]">
-                            H{s.houseInVarsha}
-                          </td>
-                          <td className="py-2 px-2 font-medium text-[#C8CFD9] whitespace-nowrap">
-                            {s.lord}
-                          </td>
-                          <td className="py-2 px-2 font-mono text-[11px] text-[#8D97A7] whitespace-nowrap">
-                            {s.formulaLabel}
-                            {s.added30ArcRule && (
-                              <span className="ml-1 text-[#D4A853]">(+30°)</span>
-                            )}
-                          </td>
-                          <td className="py-2 pl-2 pr-3 text-[#9DA6B5] whitespace-nowrap">
-                            {s.signification}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+          {/* Intact A73 True-Sun Astronomical Sub-Period Timing Table (Masa -> Pratyantara -> Sookshma) */}
+          <section className="bg-[#11161F] border border-[#222B3A] rounded-lg p-4 sm:p-5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="font-serif text-base font-semibold text-[#F5EFE3]">
+                  A73 True-Sun Sub-Period Matrix — MPC {activeMpcItem.masaNumber} (12 PPC × 12 Sookshma)
+                </h3>
+                <p className="text-xs text-[#8D97A7]">
+                  Each PPC advances True Sun by 2°30&prime; (~2.54d); each Sookshma cell advances by 0°12&prime;30&Prime; (~5.07h). Click any cell to cast its Parashari Bhava Chalita chart above.
+                </p>
               </div>
-            )}
+              <span className="font-mono text-[11px] text-[#D4A853]">
+                {activeMpcItem.startDisplay.slice(0, 10)} → {activeMpcItem.endDisplay.slice(0, 10)}
+              </span>
+            </div>
+
+            <div className="overflow-x-auto overscroll-x-contain rounded-md border border-[#1E2736]">
+              <table className="w-full text-left border-collapse text-[11px]">
+                <thead>
+                  <tr className="bg-[#0D1119] border-b border-[#1E2736] text-[10px] uppercase tracking-wider text-[#7D889B]">
+                    <th className="sticky left-0 z-10 bg-[#0D1119] py-2 pl-2.5 pr-2 font-medium whitespace-nowrap">
+                      PPC (2.5°)
+                    </th>
+                    {Array.from({ length: 12 }, (_, idx) => (
+                      <th
+                        key={`sk-hdr-${idx}`}
+                        className="py-2 px-1.5 text-center font-medium whitespace-nowrap"
+                      >
+                        S{idx + 1}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#1A2230]">
+                  {a73Grid.pratyantaras.map((row) => (
+                    <tr key={`a73-row-${row.pratyantaraNumber}`} className="hover:bg-[#151C28]/60">
+                      <td className="sticky left-0 z-10 bg-[#11161F] py-1.5 pl-2.5 pr-2 whitespace-nowrap border-r border-[#1E2736]">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setActivePravesha({
+                              tier: 'PPC',
+                              code: `MPC ${activeMpcItem.masaNumber} · PPC ${row.pratyantaraNumber}`,
+                              label: `Pratyantara Pravesha · MPC ${activeMpcItem.masaNumber} / PPC ${row.pratyantaraNumber}`,
+                              subtitle: `MPC ${activeMpcItem.masaNumber} Sun + ${(
+                                (row.pratyantaraNumber - 1) *
+                                2.5
+                              ).toFixed(1)}° (${formatSunDeg(row.targetSunLon)})`,
+                              jdUT: row.startJD,
+                              targetSunLon: row.targetSunLon,
+                              displayTime: row.startDisplay,
+                            })
+                          }
+                          className="text-left hover:text-[#F2D184] transition-colors"
+                        >
+                          <div className="font-mono font-semibold text-[#EAE4D7]">
+                            PPC {row.pratyantaraNumber}
+                          </div>
+                          <div className="font-mono tabular-nums text-[10px] text-[#7D889B]">
+                            {row.shortDate} {row.shortTime}
+                          </div>
+                        </button>
+                      </td>
+                      {row.sookshmas.map((cell) => {
+                        const cellCode = `M${activeMpcItem.masaNumber}·P${row.pratyantaraNumber}·S${cell.sookshmaNumber}`;
+                        const isSelected =
+                          inspectedPravesha.selection.tier === 'SOOKSHMA' &&
+                          inspectedPravesha.selection.code === cellCode;
+                        return (
+                          <td
+                            key={`sk-${row.pratyantaraNumber}-${cell.sookshmaNumber}`}
+                            className="p-0.5 text-center"
+                          >
+                            <button
+                              type="button"
+                              title={`Cast ${cellCode} (${cell.display}) · True Sun ${formatSunDeg(
+                                cell.targetSunLon
+                              )}`}
+                              onClick={() =>
+                                setActivePravesha({
+                                  tier: 'SOOKSHMA',
+                                  code: cellCode,
+                                  label: `A73 Sookshma Pravesha · MPC ${activeMpcItem.masaNumber} / PPC ${row.pratyantaraNumber} / S${cell.sookshmaNumber}`,
+                                  subtitle: `True Sun ${formatSunDeg(cell.targetSunLon)}`,
+                                  jdUT: cell.jdUT,
+                                  targetSunLon: cell.targetSunLon,
+                                  displayTime: cell.display,
+                                })
+                              }
+                              className={`w-full rounded px-1 py-1 font-mono tabular-nums transition-colors ${
+                                isSelected
+                                  ? 'bg-[#D4A853]/25 text-[#F2D184] border border-[#D4A853]/60 font-semibold'
+                                  : 'text-[#9DA6B5] hover:bg-[#192232] hover:text-[#F5EFE3] border border-transparent'
+                              }`}
+                            >
+                              <div className="text-[10px] leading-tight">{cell.shortDate}</div>
+                              <div className="text-[9.5px] text-[#7D889B] leading-tight">
+                                {cell.shortTime}
+                              </div>
+                            </button>
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </section>
         </div>
       )}
@@ -1432,8 +1107,8 @@ export const VarshaphalaPanchangaPanel: React.FC<VarshaphalaPanchangaPanelProps>
               </div>
             </div>
 
-            {/* Two-Pass Sunrise / Sunset / Dinamana Bar */}
-            <div className="pt-3 border-t border-[#1D2533] grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs">
+            {/* Two-Pass Sunrise / Sunset / Dinamana / Jupiter Year Bar */}
+            <div className="pt-3 border-t border-[#1D2533] grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 text-xs">
               <div className="flex items-center gap-2">
                 <Sunrise className="w-4 h-4 text-[#F2D184] shrink-0" aria-hidden="true" />
                 <div>
@@ -1466,12 +1141,27 @@ export const VarshaphalaPanchangaPanel: React.FC<VarshaphalaPanchangaPanelProps>
                   {panchanga.dinamanaHours.toFixed(2)}h / {panchanga.ratrimanaHours.toFixed(2)}h
                 </div>
               </div>
-              <div className="col-span-2 sm:col-span-1">
+              <div>
                 <div className="text-[10px] uppercase text-[#7D889B]">Sun / Moon Rashi</div>
                 <div className="text-[#EAE4D7]">
                   {panchanga.sunSignName} · {panchanga.moonSignName}
                 </div>
               </div>
+              {panchangaJupiterYear && (
+                <div
+                  title={`Surya Siddhanta Ch. 1 v. 55 Barhaspatya Samvatsara · Kali Jovian Year #${panchangaJupiterYear.kaliJovianYearRunning} · Mean Guru in ${panchangaJupiterYear.meanJupiterSignName} (${panchangaJupiterYear.progressInSignPct.toFixed(1)}%)`}
+                >
+                  <div className="text-[10px] uppercase text-[#7D889B]">
+                    Jupiter Year (Samvatsara)
+                  </div>
+                  <div className="text-[#F2D184] font-medium">
+                    {panchangaJupiterYear.name}{' '}
+                    <span className="font-mono text-[11px] text-[#9DA6B5]">
+                      #{panchangaJupiterYear.number}/60
+                    </span>
+                  </div>
+                </div>
+              )}
             </div>
           </section>
 

@@ -31,12 +31,11 @@ import { VargaId, computeVargaSign } from './vargas';
 // SHARED YEAR-LENGTH MODES & DATE UTILITIES
 // ===========================================================================
 
-export type MultiDashaYearMode = 'tithi' | 'true_tithi' | 'solar' | 'savana';
+export type MultiDashaYearMode = 'true_tithi' | 'solar';
 
 export const A74_SOLAR_YEAR_DAYS = 365.258756481481;
 export const A74_TITHI_FACTOR = 1.03071093794626;
 export const A74_MEAN_TITHI_YEAR_DAYS = A74_SOLAR_YEAR_DAYS / A74_TITHI_FACTOR; // ~354.37555 days
-export const SAVANA_YEAR_DAYS = 360.0;
 export const TRUE_TITHIS_PER_DAY = 1.01589579099426;
 
 export interface YearModeConfig {
@@ -48,33 +47,19 @@ export interface YearModeConfig {
 }
 
 export const MULTI_DASHA_YEAR_MODES: Record<MultiDashaYearMode, YearModeConfig> = {
-  tithi: {
-    id: 'tithi',
-    label: 'Mean Tithi / Lunar (Vinay Jha)',
-    shortLabel: 'Mean Tithi',
-    days: A74_MEAN_TITHI_YEAR_DAYS,
-    note: 'Exact A74 factor: 365.25875648 / 1.03071093794626 (~354.376d)',
-  },
   true_tithi: {
     id: 'true_tithi',
-    label: 'True Tithi (Exact modTrueTithi)',
+    label: 'Exact True Tithi (modTrueTithi)',
     shortLabel: 'True Tithi',
     days: A74_MEAN_TITHI_YEAR_DAYS,
-    note: 'Exact astronomical Surya Siddhanta True Tithi clock (360 True Tithis / Dasha year)',
+    note: 'Locked Nakshatra Dasha clock: 360 Exact Surya Siddhanta True Tithis / yr',
   },
   solar: {
     id: 'solar',
     label: 'Surya Siddhanta Solar',
     shortLabel: 'Surya Solar',
     days: A74_SOLAR_YEAR_DAYS,
-    note: 'Sidereal Surya Siddhanta solar year (365.25875648d)',
-  },
-  savana: {
-    id: 'savana',
-    label: '360-Day Savana',
-    shortLabel: '360d Savana',
-    days: SAVANA_YEAR_DAYS,
-    note: 'Classical 360 civil-day Savana year',
+    note: 'Locked Rashi Dasha clock: Sidereal Surya Siddhanta solar year (365.25875648d)',
   },
 };
 
@@ -255,6 +240,24 @@ export const TARA_SHIFT_OPTIONS: ReadonlyArray<TaraShiftOption> = [
   { shift: 9, name: 'Ati-Mitra', sanskrit: '9 · Parama Mitra', isPreset: false },
 ];
 
+export interface VimshottariPrD {
+  mdLord: PlanetId;
+  adLord: PlanetId;
+  pdLord: PlanetId;
+  sdLord: PlanetId;
+  lord: PlanetId;
+  abbr: string;
+  startJD: number;
+  endJD: number;
+  displayStartJD: number;
+  startDate: string;
+  endDate: string;
+  durationYears: number;
+  durationDays: number;
+  elapsedBeforeBirth: boolean;
+  spansBirth: boolean;
+}
+
 export interface VimshottariSD {
   mdLord: PlanetId;
   adLord: PlanetId;
@@ -391,11 +394,56 @@ export function computeVimshottariSookshmas(
   return result;
 }
 
+/** On-demand 5th-level Prana Dasha (PrD) expansion for any Vimshottari SD */
+export function computeVimshottariPranas(
+  sd: VimshottariSD,
+  birthJDUT: number,
+  utcOffsetHours: number,
+  yearLengthDays: number
+): VimshottariPrD[] {
+  const startIdx = VIMSHOTTARI_LORDS.findIndex((o) => o.lord === sd.lord);
+  const result: VimshottariPrD[] = [];
+  let cursor = sd.startJD;
+
+  for (let r = 0; r < 9; r++) {
+    const spec = VIMSHOTTARI_LORDS[(startIdx + r) % 9];
+    const prdYears = (sd.durationYears * spec.years) / 120;
+    const prdDays = prdYears * yearLengthDays;
+    const prdStart = cursor;
+    const prdEnd = cursor + prdDays;
+
+    const elapsedBeforeBirth = sd.spansBirth && prdEnd <= birthJDUT;
+    const spansBirth = sd.spansBirth && prdStart < birthJDUT && prdEnd > birthJDUT;
+    const displayStartJD = spansBirth ? birthJDUT : prdStart;
+
+    result.push({
+      mdLord: sd.mdLord,
+      adLord: sd.adLord,
+      pdLord: sd.pdLord,
+      sdLord: sd.lord,
+      lord: spec.lord,
+      abbr: PLANET_META[spec.lord].abbr,
+      startJD: prdStart,
+      endJD: prdEnd,
+      displayStartJD,
+      startDate: formatIsoDate(displayStartJD, utcOffsetHours),
+      endDate: formatIsoDate(prdEnd, utcOffsetHours),
+      durationYears: prdYears,
+      durationDays: prdDays,
+      elapsedBeforeBirth,
+      spansBirth,
+    });
+    cursor = prdEnd;
+  }
+
+  return result;
+}
+
 export function computeVimshottariEngine(
   chart: ChartCalculationResult,
-  yearMode: MultiDashaYearMode = 'tithi',
   taraShift = 1
 ): VimshottariEngineResult {
+  const yearMode: MultiDashaYearMode = 'true_tithi';
   const safeShift = Math.min(9, Math.max(1, Math.round(taraShift)));
   const yearLengthDays = getYearLengthDays(yearMode);
   const moonLon = normalize360(chart.planets[1].longitude);
@@ -804,9 +852,9 @@ export function getKcdNakshatraGroup(nakIndex0: number): {
 
 export function computeKalachakraEngine(
   chart: ChartCalculationResult,
-  yearMode: MultiDashaYearMode = 'tithi',
   vargaId: VargaId = 'D1'
 ): KalachakraEngineResult {
+  const yearMode: MultiDashaYearMode = 'true_tithi';
   const yearLengthDays = getYearLengthDays(yearMode);
   const birthJDUT = chart.julianDayUT;
   const utcOffsetHours = chart.input.utcOffset;
@@ -1181,9 +1229,9 @@ function evaluateAshtottariApplicability(chart: ChartCalculationResult): Ashtott
 }
 
 export function computeAshtottariEngine(
-  chart: ChartCalculationResult,
-  yearMode: MultiDashaYearMode = 'tithi'
+  chart: ChartCalculationResult
 ): AshtottariEngineResult {
+  const yearMode: MultiDashaYearMode = 'true_tithi';
   const yearLengthDays = getYearLengthDays(yearMode);
   const birthJDUT = chart.julianDayUT;
   const utcOffsetHours = chart.input.utcOffset;
@@ -1432,9 +1480,9 @@ export interface ActiveYoginiPointer {
 }
 
 export function computeYoginiEngine(
-  chart: ChartCalculationResult,
-  yearMode: MultiDashaYearMode = 'tithi'
+  chart: ChartCalculationResult
 ): YoginiEngineResult {
+  const yearMode: MultiDashaYearMode = 'true_tithi';
   const yearLengthDays = getYearLengthDays(yearMode);
   const birthJDUT = chart.julianDayUT;
   const utcOffsetHours = chart.input.utcOffset;
@@ -1594,10 +1642,8 @@ export function findActiveYoginiAtJD(
 }
 
 // ===========================================================================
-// E. JAIMINI CHARA DASHA (modCharaJha [DEFAULT] + K.N. RAO SIGN-BASED)
+// E. JAIMINI CHARA DASHA (LOCKED modCharaJha · SURYA SIDDHANTA SOLAR CLOCK)
 // ===========================================================================
-
-export type CharaDashaScheme = 'vinayjha' | 'knrao';
 
 const DIRECT_CHARA_SIGNS = new Set<number>([0, 1, 2, 6, 7, 8]); // Ari, Tau, Gem, Lib, Sco, Sag
 
@@ -1611,18 +1657,6 @@ const EXALTATION_SIGN: Record<PlanetId, number> = {
   Saturn: 6,   // Libra
   Rahu: 1,     // Taurus
   Ketu: 7,     // Scorpio
-};
-
-const DEBILITATION_SIGN: Record<PlanetId, number> = {
-  Sun: 6,      // Libra
-  Moon: 7,     // Scorpio
-  Mars: 3,     // Cancer
-  Mercury: 11, // Pisces
-  Jupiter: 9,  // Capricorn
-  Venus: 5,    // Virgo
-  Saturn: 0,   // Aries
-  Rahu: 7,     // Scorpio
-  Ketu: 1,     // Taurus
 };
 
 export interface JaiminiKarakaRow {
@@ -1674,7 +1708,6 @@ export interface CharaDashaMD {
 }
 
 export interface CharaDashaEngineResult {
-  scheme: CharaDashaScheme;
   yearMode: MultiDashaYearMode;
   yearLengthDays: number;
   birthJDUT: number;
@@ -1761,71 +1794,6 @@ function getSignOwnLords(signIndex: number): PlanetId[] {
   if (signIndex === 7) return ['Mars', 'Ketu'];
   if (signIndex === 10) return ['Saturn', 'Rahu'];
   return [RASHI_LORDS_0_11[signIndex]];
-}
-
-/** Resolve stronger dual lord for Scorpio (Mars/Ketu) or Aquarius (Saturn/Rahu) per K.N. Rao */
-function resolveStrongerDualLordKnRao(
-  signIndex: 7 | 10,
-  planetsById: Record<PlanetId, PlanetPosition>,
-  planetsPerSign: Record<number, number>
-): { lord: PlanetId; note: string; bothInOwnSign: boolean } {
-  const p1Id: PlanetId = signIndex === 7 ? 'Mars' : 'Saturn';
-  const p2Id: PlanetId = signIndex === 7 ? 'Ketu' : 'Rahu';
-  const p1 = planetsById[p1Id];
-  const p2 = planetsById[p2Id];
-
-  const p1InSign = p1.signIndex === signIndex;
-  const p2InSign = p2.signIndex === signIndex;
-
-  if (p1InSign && p2InSign) {
-    return {
-      lord: p1Id,
-      note: `Both ${p1Id} & ${p2Id} in own sign (12y)`,
-      bothInOwnSign: true,
-    };
-  }
-  if (p1InSign && !p2InSign) {
-    return {
-      lord: p2Id,
-      note: `${p1Id} in own sign · ${p2Id} counts outside`,
-      bothInOwnSign: false,
-    };
-  }
-  if (!p1InSign && p2InSign) {
-    return {
-      lord: p1Id,
-      note: `${p2Id} in own sign · ${p1Id} counts outside`,
-      bothInOwnSign: false,
-    };
-  }
-
-  const c1 = planetsPerSign[p1.signIndex] ?? 1;
-  const c2 = planetsPerSign[p2.signIndex] ?? 1;
-  if (c1 !== c2) {
-    const winner = c1 > c2 ? p1Id : p2Id;
-    return {
-      lord: winner,
-      note: `${winner} stronger (${Math.max(c1, c2)} vs ${Math.min(c1, c2)} planets in sign)`,
-      bothInOwnSign: false,
-    };
-  }
-
-  const d1 = p1.degreeInSign;
-  const d2 = 30 - p2.degreeInSign;
-  if (Math.abs(d1 - d2) > 1e-6) {
-    const winner = d1 > d2 ? p1Id : p2Id;
-    return {
-      lord: winner,
-      note: `${winner} higher degree (${d1.toFixed(1)}° vs ${d2.toFixed(1)}°)`,
-      bothInOwnSign: false,
-    };
-  }
-
-  return {
-    lord: p1Id,
-    note: `Classical lord ${p1Id}`,
-    bothInOwnSign: false,
-  };
 }
 
 /**
@@ -2046,20 +2014,17 @@ function buildNarayanaAdOrder(strongerSign: number): number[] {
 }
 
 export function computeCharaDashaEngine(
-  chart: ChartCalculationResult,
-  yearMode: MultiDashaYearMode = 'tithi',
-  scheme: CharaDashaScheme = 'vinayjha'
+  chart: ChartCalculationResult
 ): CharaDashaEngineResult {
+  // Hard-locked to Surya Siddhanta Solar year (365.258756481481 d/yr) & Vinay Jha modCharaJha
+  const yearMode: MultiDashaYearMode = 'solar';
   const yearLengthDays = getYearLengthDays(yearMode);
   const birthJDUT = chart.julianDayUT;
   const utcOffsetHours = chart.input.utcOffset;
   const clock = createDashaClock(chart, yearMode);
 
   const lagnaSignIndex = chart.ascendant.signIndex;
-  const ninthSignIndex =
-    scheme === 'vinayjha'
-      ? (chart.bhavaCusps[8]?.signIndex ?? (lagnaSignIndex + 8) % 12)
-      : (lagnaSignIndex + 8) % 12;
+  const ninthSignIndex = chart.bhavaCusps[8]?.signIndex ?? (lagnaSignIndex + 8) % 12;
   const isSequenceDirect = DIRECT_CHARA_SIGNS.has(ninthSignIndex);
   const sequenceDirection: 'Direct' | 'Reverse' = isSequenceDirect ? 'Direct' : 'Reverse';
 
@@ -2088,10 +2053,7 @@ export function computeCharaDashaEngine(
     let forceOwn12 = false;
 
     if (signIndex === 7 || signIndex === 10) {
-      const dual =
-        scheme === 'vinayjha'
-          ? resolveStrongerDualLordVinayJha(signIndex, planetsById, planetsPerSign)
-          : resolveStrongerDualLordKnRao(signIndex, planetsById, planetsPerSign);
+      const dual = resolveStrongerDualLordVinayJha(signIndex, planetsById, planetsPerSign);
       activeLord = dual.lord;
       lordNote = dual.note;
       forceOwn12 = dual.bothInOwnSign;
@@ -2117,47 +2079,37 @@ export function computeCharaDashaEngine(
       const raw = (((dir * (lordSignIndex - signIndex)) % 12) + 12) % 12;
       baseYears = raw === 0 ? 12 : raw;
 
-      if (scheme === 'vinayjha') {
-        // Exact modCharaJha ±1 Dignity Rule: ONLY on Scorpio (7) & Aquarius (10)
-        if (signIndex === 7 || signIndex === 10) {
-          if (activeLord === 'Mars') {
-            if (lordSignIndex === 9) {
-              dignityModifier = 1;
-              dignityNote = '+1y Mars Exalted (Cap)';
-            } else if (lordSignIndex === 3) {
-              dignityModifier = -1;
-              dignityNote = '−1y Mars Debilitated (Can)';
-            }
-          } else if (activeLord === 'Saturn') {
-            if (lordSignIndex === 6) {
-              dignityModifier = 1;
-              dignityNote = '+1y Saturn Exalted (Lib)';
-            } else if (lordSignIndex === 0) {
-              dignityModifier = -1;
-              dignityNote = '−1y Saturn Debilitated (Ari)';
-            }
-          } else if (activeLord === 'Rahu') {
-            if (lordSignIndex === 1) {
-              dignityModifier = 1;
-              dignityNote = '+1y Rahu Exalted (Tau)';
-            } else if (lordSignIndex === 7) {
-              dignityModifier = -1;
-              dignityNote = '−1y Rahu Debilitated (Sco)';
-            }
-          } else if (activeLord === 'Ketu') {
-            if (lordSignIndex === 1) {
-              dignityModifier = -1;
-              dignityNote = '−1y Ketu Debilitated (Tau)';
-            }
+      // Exact modCharaJha ±1 Dignity Rule: ONLY on Scorpio (7) & Aquarius (10)
+      if (signIndex === 7 || signIndex === 10) {
+        if (activeLord === 'Mars') {
+          if (lordSignIndex === 9) {
+            dignityModifier = 1;
+            dignityNote = '+1y Mars Exalted (Cap)';
+          } else if (lordSignIndex === 3) {
+            dignityModifier = -1;
+            dignityNote = '−1y Mars Debilitated (Can)';
           }
-        }
-      } else {
-        if (EXALTATION_SIGN[activeLord] === lordSignIndex) {
-          dignityModifier = 1;
-          dignityNote = '+1y Exalted';
-        } else if (DEBILITATION_SIGN[activeLord] === lordSignIndex) {
-          dignityModifier = -1;
-          dignityNote = '−1y Debilitated';
+        } else if (activeLord === 'Saturn') {
+          if (lordSignIndex === 6) {
+            dignityModifier = 1;
+            dignityNote = '+1y Saturn Exalted (Lib)';
+          } else if (lordSignIndex === 0) {
+            dignityModifier = -1;
+            dignityNote = '−1y Saturn Debilitated (Ari)';
+          }
+        } else if (activeLord === 'Rahu') {
+          if (lordSignIndex === 1) {
+            dignityModifier = 1;
+            dignityNote = '+1y Rahu Exalted (Tau)';
+          } else if (lordSignIndex === 7) {
+            dignityModifier = -1;
+            dignityNote = '−1y Rahu Debilitated (Sco)';
+          }
+        } else if (activeLord === 'Ketu') {
+          if (lordSignIndex === 1) {
+            dignityModifier = -1;
+            dignityNote = '−1y Ketu Debilitated (Tau)';
+          }
         }
       }
     }
@@ -2183,10 +2135,7 @@ export function computeCharaDashaEngine(
 
   for (let cycle = 1; cycle <= 2; cycle++) {
     for (const spec of cycle1Specs) {
-      const finalYears =
-        scheme === 'vinayjha' && cycle === 2
-          ? Math.max(0, 12 - spec.cycle1Years)
-          : spec.cycle1Years;
+      const finalYears = cycle === 2 ? Math.max(0, 12 - spec.cycle1Years) : spec.cycle1Years;
 
       const mdStartYears = mdOffsetYears;
       const mdEndYears = mdStartYears + finalYears;
@@ -2198,29 +2147,17 @@ export function computeCharaDashaEngine(
       let adRuleNote: string | undefined;
 
       if (finalYears > 0) {
-        let adOrder: number[];
-        if (scheme === 'vinayjha') {
-          const seventhSign = (spec.signIndex + 6) % 12;
-          const strong = pickStrongerSignNarayana(
-            spec.signIndex,
-            seventhSign,
-            chart.planets,
-            planetsById,
-            planetsPerSign
-          );
-          adOrder = buildNarayanaAdOrder(strong.winner);
-          adStartSignName = RASHI_NAMES[strong.winner].en;
-          adRuleNote = strong.reason;
-        } else {
-          adOrder = [];
-          for (let j = 1; j <= 12; j++) {
-            adOrder.push(
-              spec.isSignDirect
-                ? (spec.signIndex + j) % 12
-                : (spec.signIndex - j + 12) % 12
-            );
-          }
-        }
+        const seventhSign = (spec.signIndex + 6) % 12;
+        const strong = pickStrongerSignNarayana(
+          spec.signIndex,
+          seventhSign,
+          chart.planets,
+          planetsById,
+          planetsPerSign
+        );
+        const adOrder = buildNarayanaAdOrder(strong.winner);
+        adStartSignName = RASHI_NAMES[strong.winner].en;
+        adRuleNote = strong.reason;
 
         const adYears = finalYears / 12;
         let adOffsetYears = mdStartYears;
@@ -2254,10 +2191,10 @@ export function computeCharaDashaEngine(
         lordSignName: RASHI_NAMES[spec.lordSignIndex].en,
         lordNote: spec.lordNote,
         countDirection: spec.countDirection,
-        baseYears: cycle === 2 && scheme === 'vinayjha' ? 12 - spec.cycle1Years : spec.baseYears,
-        dignityModifier: cycle === 2 && scheme === 'vinayjha' ? 0 : spec.dignityModifier,
+        baseYears: cycle === 2 ? 12 - spec.cycle1Years : spec.baseYears,
+        dignityModifier: cycle === 2 ? 0 : spec.dignityModifier,
         dignityNote:
-          cycle === 2 && scheme === 'vinayjha'
+          cycle === 2
             ? `Cycle 2 complement (12 − ${spec.cycle1Years}y)`
             : spec.dignityNote,
         years: finalYears,
@@ -2276,7 +2213,6 @@ export function computeCharaDashaEngine(
   }
 
   return {
-    scheme,
     yearMode,
     yearLengthDays,
     birthJDUT,
@@ -2313,8 +2249,6 @@ export function findActiveCharaAtJD(
 // ===========================================================================
 
 export interface MultiDashaBundle {
-  yearMode: MultiDashaYearMode;
-  charaScheme: CharaDashaScheme;
   vimshottari: VimshottariEngineResult;
   kalachakra: KalachakraEngineResult;
   ashtottari: AshtottariEngineResult;
@@ -2336,19 +2270,15 @@ export interface EventDateSnapshot {
 
 export function computeMultiDashaBundle(
   chart: ChartCalculationResult,
-  yearMode: MultiDashaYearMode = 'tithi',
   taraShift = 1,
-  kcdVarga: VargaId = 'D1',
-  charaScheme: CharaDashaScheme = 'vinayjha'
+  kcdVarga: VargaId = 'D1'
 ): MultiDashaBundle {
   return {
-    yearMode,
-    charaScheme,
-    vimshottari: computeVimshottariEngine(chart, yearMode, taraShift),
-    kalachakra: computeKalachakraEngine(chart, yearMode, kcdVarga),
-    ashtottari: computeAshtottariEngine(chart, yearMode),
-    yogini: computeYoginiEngine(chart, yearMode),
-    chara: computeCharaDashaEngine(chart, yearMode, charaScheme),
+    vimshottari: computeVimshottariEngine(chart, taraShift),
+    kalachakra: computeKalachakraEngine(chart, kcdVarga),
+    ashtottari: computeAshtottariEngine(chart),
+    yogini: computeYoginiEngine(chart),
+    chara: computeCharaDashaEngine(chart),
   };
 }
 

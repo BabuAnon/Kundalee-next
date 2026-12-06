@@ -20,12 +20,12 @@ import {
 import {
   CLASSICAL_BHAGANAS,
   ChartCalculationResult,
-  KALIYUGA_EPOCH_JD_UT,
   MAHAYUGA_CIVIL_DAYS,
   PLANET_META,
   PlanetId,
   PlanetPosition,
   RASHI_NAMES,
+  computeTrueSunLongitudeAtJD,
   normalize360,
   positiveMod,
   shortestAngleDiff,
@@ -176,25 +176,6 @@ const SUPERIOR_SHIGHRA_PARAMS: Record<
   Saturn: [39, -1, 0],
 };
 
-// Standard classical Surya Siddhanta epicycles (cEven, cOdd) for non-vinayjha presets
-const CLASSICAL_MANDA_EPICYCLE: Record<
-  'Mars' | 'Jupiter' | 'Saturn',
-  [number, number]
-> = {
-  Mars: [75.0, 72.0],
-  Jupiter: [33.0, 32.0],
-  Saturn: [49.0, 48.0],
-};
-
-const CLASSICAL_SHIGHRA_EPICYCLE: Record<
-  'Mars' | 'Jupiter' | 'Saturn',
-  [number, number]
-> = {
-  Mars: [235.0, 232.0],
-  Jupiter: [70.0, 72.0],
-  Saturn: [39.0, 40.0],
-};
-
 /** Exact modFinalBala Uchchadi baseCode (1..9) -> geometric exponent e */
 const FINAL_BALA_EXPONENT_BY_UCHCHADI: Record<number, number> = {
   1: -1, // Neecha (Debilitated)
@@ -336,8 +317,6 @@ export interface PlanetShadbalaRow {
 
 export type BhavaSignCategory = 'Nara' | 'Chatushpada' | 'Jalachara' | 'Keeta';
 
-export type BhavaBalaMode = 'vinayjha' | 'classical';
-
 export interface BhavaBalaRow {
   house: number; // 1-12
   cuspLongitude: number;
@@ -347,25 +326,18 @@ export interface BhavaBalaRow {
   lord: ClassicalPlanetId;
   signCategory: BhavaSignCategory;
   digBala: number;
-  /** Full Shadbala of the Bhava Madhya sign lord (used in Classical mode; 0 in Vinay Jha A12_BhaavBal) */
-  adhipatiBala: number;
-  /** Aspect Virupas cast by Bhava Madhya sign lord onto the Bhava Madhya divided by 4 (used in Vinay Jha A12_BhaavBal) */
+  /** Aspect Virupas cast by Bhava Madhya sign lord onto the Bhava Madhya divided by 4 (Vinay Jha A12_BhaavBal) */
   lordDrishti: number;
   drishtiBala: number;
   occupancyModifier: number;
   occupyingPlanets: ClassicalPlanetId[];
   diurnalSandhyaBonus: number;
   diurnalReason: string | null;
-  /** Vinay Jha (A12_BhaavBal) default totals (without full Adhipati Shadbala, using lordDrishti) */
+  /** Locked Vinay Jha (A12_BhaavBal) Bhavabala totals */
   totalExact: number;
   totalVirupas: number; // Rounded integer Virupas per A12_BhaavBal
   totalRupas: number;
   rank: number; // 1 = strongest .. 12 = weakest (Vinay Jha A12_BhaavBal)
-  /** Classical (+Adhipati Shadbala) totals */
-  classicalTotalExact: number;
-  classicalTotalVirupas: number;
-  classicalTotalRupas: number;
-  classicalRank: number; // 1 = strongest .. 12 = weakest (Classical)
 }
 
 export interface KalaLordsInfo {
@@ -409,8 +381,6 @@ export interface BalaAnalysisResult {
   weakestPlanet: PlanetShadbalaRow;
   strongestBhava: BhavaBalaRow;
   weakestBhava: BhavaBalaRow;
-  strongestBhavaClassical: BhavaBalaRow;
-  weakestBhavaClassical: BhavaBalaRow;
 }
 
 // ---------------------------------------------------------------------------
@@ -449,31 +419,23 @@ function computeInferiorShighrochcha(
   const bijaRev = config.bhaganaBija[key];
   const arcminOffset = config.arcminOffsets[key];
 
-  if (config.preset === 'vinayjha') {
-    const mahayugaFraction = ahargana / MAHAYUGA_CIVIL_DAYS;
-    const rawRevFrac = positiveMod(mahayugaFraction * (baseBhagana + bijaRev), 1.0);
-    const rawDeg = normalize360(rawRevFrac * 360 + arcminOffset / 60);
+  const mahayugaFraction = ahargana / MAHAYUGA_CIVIL_DAYS;
+  const rawRevFrac = positiveMod(mahayugaFraction * (baseBhagana + bijaRev), 1.0);
+  const rawDeg = normalize360(rawRevFrac * 360 + arcminOffset / 60);
 
-    const kaliYears = ahargana / KUNDALEE_SOLAR_YEAR_DAYS;
-    const kalpaYears = kaliYears + KUNDALEE_KALPA_YEARS_AT_KALI;
-    const bijaBase = kalpaYears * KUNDALEE_BIJA_BASE_RATE;
-    const bhujantaraDays = bhujantaraMinutes / 1440.0;
+  const kaliYears = ahargana / KUNDALEE_SOLAR_YEAR_DAYS;
+  const kalpaYears = kaliYears + KUNDALEE_KALPA_YEARS_AT_KALI;
+  const bijaBase = kalpaYears * KUNDALEE_BIJA_BASE_RATE;
+  const bhujantaraDays = bhujantaraMinutes / 1440.0;
 
-    if (planetId === 'Mercury') {
-      return normalize360(
-        rawDeg + 4 * bijaBase + bhujantaraDays * KUNDALEE_EOT_RATIO_MERCURY
-      );
-    }
+  if (planetId === 'Mercury') {
     return normalize360(
-      rawDeg - 3 * bijaBase + bhujantaraDays * KUNDALEE_EOT_RATIO_VENUS
+      rawDeg + 4 * bijaBase + bhujantaraDays * KUNDALEE_EOT_RATIO_MERCURY
     );
   }
-
-  // Classical & Makaranda presets shift Ahargana by Bhujantara days directly
-  const effAhargana = ahargana + bhujantaraMinutes / 1440.0;
-  const mahayugaFraction = effAhargana / MAHAYUGA_CIVIL_DAYS;
-  const revFrac = positiveMod(mahayugaFraction * (baseBhagana + bijaRev), 1.0);
-  return normalize360(revFrac * 360 + arcminOffset / 60);
+  return normalize360(
+    rawDeg - 3 * bijaBase + bhujantaraDays * KUNDALEE_EOT_RATIO_VENUS
+  );
 }
 
 // Parashari Sphuta Drishti (`A07_DrigBal`) is imported directly from `kundaleeAnalysis.ts`
@@ -658,22 +620,44 @@ function computeKalaLords(
   // Vara lord (sunrise-to-sunrise Vedic weekday)
   const varaLord: ClassicalPlanetId = VARA_NAME_TO_LORD[panchanga.vara] ?? 'Sun';
 
-  // Hora lord (24 equal hours starting from sunrise in Chaldean order)
-  const elapsedHoursFromSunrise = (panchanga.ishtakalaTotalGhatis / 60) * 24;
-  const horaZeroIdx = positiveMod(Math.floor(elapsedHoursFromSunrise), 24);
-  const varaChaldeanIdx = CHALDEAN_ORDER.indexOf(varaLord);
-  const horaLord = CHALDEAN_ORDER[(varaChaldeanIdx + horaZeroIdx) % 7];
+  // Hora lord: Exact Surya Siddhanta Ardharatrika True Solar Ahargana from Kaliyuga Epoch (Friday 00:00 Lanka)
+  // Verified against Phalit.exe v9.6.3 (awards Sun Hora +60 on 1986-01-21 23:30 Patna)
+  const trueSolarAhargana = chart.ahargana + chart.bhujantaraMinutes / 1440.0;
+  const elapsedTotalHours = Math.floor(trueSolarAhargana * 24);
+  const horaZeroIdx = positiveMod(elapsedTotalHours, 24);
+  // Kaliyuga Epoch = Friday (Venus = index 1 in CHALDEAN_ORDER)
+  const horaLord = CHALDEAN_ORDER[positiveMod(1 + elapsedTotalHours, 7)];
 
-  // Abda (360-day Savana year) & Masa (30-day Savana month) lords from Kaliyuga Epoch (Friday = 5)
-  // Computed from exact local civil day number so UTC-negative timezones never slip across Ujjain midnight.
-  const effectiveSavanaDay =
-    Math.floor(julianDayUT + chart.input.utcOffset / 24 + 0.5) -
-    Math.floor(KALIYUGA_EPOCH_JD_UT + 0.5) -
-    (panchanga.isPreSunriseVara ? 1 : 0);
-  const yearStartDay = Math.floor(effectiveSavanaDay / 360) * 360;
-  const monthStartDay = Math.floor(effectiveSavanaDay / 30) * 30;
-  const abdaLord = WEEKDAY_LORDS[positiveMod(5 + yearStartDay, 7)];
-  const masaLord = WEEKDAY_LORDS[positiveMod(5 + monthStartDay, 7)];
+  // Abda (Mesha Sankranti) & Masa (Rashi Sankranti) lords via exact Surya Siddhanta True Sun ingress
+  const findPrecedingSankrantiJD = (targetSunLon: number): number => {
+    const currentSun = computeTrueSunLongitudeAtJD(julianDayUT, chart.config);
+    const elapsedDeg = positiveMod(currentSun - targetSunLon, 360);
+    let jd = julianDayUT - elapsedDeg * 1.0146076569;
+    for (let i = 0; i < 10; i++) {
+      const lon = computeTrueSunLongitudeAtJD(jd, chart.config);
+      const err = shortestAngleDiff(targetSunLon, lon);
+      if (Math.abs(err) < 1e-6) break;
+      jd += err * 1.0146076569;
+    }
+    if (jd > julianDayUT) {
+      jd -= KUNDALEE_SOLAR_YEAR_DAYS;
+    }
+    return jd;
+  };
+
+  // Convert Sankranti JD UT to Vedic weekday index (0=Sun..6=Sat, sunrise boundary ~06:00 LMT)
+  const vedicWeekdayIdxAtJD = (jdUT: number): number =>
+    positiveMod(Math.floor(jdUT + chart.input.longitude / 360 + 0.25) + 1, 7);
+
+  // Abda Lord = weekday of Mesha Sankranti; Masa Lord = weekday of current 30-Savana-day month from Mesha Sankranti (Phalit.exe v9.6.3)
+  const meshaSankrantiJD = findPrecedingSankrantiJD(0);
+  const meshaWeekdayIdx = vedicWeekdayIdxAtJD(meshaSankrantiJD);
+  const savanaMonthsElapsed = Math.max(
+    0,
+    Math.floor((julianDayUT - meshaSankrantiJD) / 30)
+  );
+  const abdaLord = WEEKDAY_LORDS[meshaWeekdayIdx];
+  const masaLord = WEEKDAY_LORDS[positiveMod(meshaWeekdayIdx + savanaMonthsElapsed * 2, 7)];
 
   // Waxing vs waning Moon (Shukla Paksha: Moon-Sun in 0..180°)
   const moonSunDiff = normalize360(
@@ -681,11 +665,15 @@ function computeKalaLords(
   );
   const isWaxingMoon = moonSunDiff < 180;
 
-  // Unafflicted Mercury check for Drik Bala:
-  // Mercury is benefic unless exclusively associated with malefics in D1 sign
+  // Mercury beneficence for Drik Bala (Phalit.exe v9.6.3 parity):
+  // Mercury is ALWAYS malefic whenever conjunct Sun or combust, even if a benefic (e.g. Venus) is co-present.
   const mercSign = planetMap.Mercury.signIndex;
-  const hasMaleficWithMerc =
-    planetMap.Sun.signIndex === mercSign ||
+  const sunMercSep = Math.abs(
+    shortestAngleDiff(planetMap.Mercury.longitude, planetMap.Sun.longitude)
+  );
+  const isMercCombust = sunMercSep <= (planetMap.Mercury.isRetrograde ? 12 : 14);
+  const isMercWithSun = planetMap.Sun.signIndex === mercSign || isMercCombust;
+  const hasOtherMaleficWithMerc =
     planetMap.Mars.signIndex === mercSign ||
     planetMap.Saturn.signIndex === mercSign ||
     (!isWaxingMoon && planetMap.Moon.signIndex === mercSign);
@@ -693,7 +681,9 @@ function computeKalaLords(
     planetMap.Jupiter.signIndex === mercSign ||
     planetMap.Venus.signIndex === mercSign ||
     (isWaxingMoon && planetMap.Moon.signIndex === mercSign);
-  const isMercuryBenefic = !hasMaleficWithMerc || hasBeneficWithMerc;
+  const isMercuryBenefic = isMercWithSun
+    ? false
+    : !hasOtherMaleficWithMerc || hasBeneficWithMerc;
 
   return {
     abdaLord,
@@ -747,82 +737,41 @@ function computeSuperiorMandaTrueLon(
   meanSun: number
 ): number {
   const revsPerKalpa = SUPERIOR_MANDOCCA_REVS[planetId];
+  const kaliYears = chart.ahargana / KUNDALEE_SOLAR_YEAR_DAYS;
+  const epochRevs = (KUNDALEE_KALPA_YEARS_AT_KALI / 4320000) * (revsPerKalpa / 1000);
+  const epochFrac = positiveMod(epochRevs, 1.0);
+  const kaliRevs = (kaliYears / KUNDALEE_KALPA_TOTAL_YEARS) * revsPerKalpa;
+  const mandocca = normalize360(positiveMod(epochFrac + kaliRevs, 1.0) * 360);
 
-  if (chart.config.preset === 'vinayjha') {
-    const kaliYears = chart.ahargana / KUNDALEE_SOLAR_YEAR_DAYS;
-    const epochRevs = (KUNDALEE_KALPA_YEARS_AT_KALI / 4320000) * (revsPerKalpa / 1000);
-    const epochFrac = positiveMod(epochRevs, 1.0);
-    const kaliRevs = (kaliYears / KUNDALEE_KALPA_TOTAL_YEARS) * revsPerKalpa;
-    const mandocca = normalize360(positiveMod(epochFrac + kaliRevs, 1.0) * 360);
-
-    const epicycleEq = (
-      target: number,
-      current: number,
-      [cEven, cDiff, shiftDeg]: [number, number, number]
-    ): number => {
-      let delta = normalize360(target - current);
-      let sign = 1;
-      if (delta > 180) {
-        delta = 360 - delta;
-        sign = -1;
-      }
-      const k = Math.max(1e-14, delta);
-      const kRad = k * DEG_TO_RAD;
-      const kShiftRad = (k + shiftDeg * Math.sin(kRad)) * DEG_TO_RAD;
-      const r = (cEven - cDiff * Math.sin(kRad)) / 360.0;
-      return (
-        ((Math.atan((r * Math.sin(kShiftRad)) / (1 + r * Math.cos(kShiftRad))) * 180) /
-          Math.PI) *
-        sign
-      );
-    };
-
-    const mP = SUPERIOR_MANDA_PARAMS[planetId];
-    const sP = SUPERIOR_SHIGHRA_PARAMS[planetId];
-    const s1 = epicycleEq(meanSun, meanLon, sP);
-    const l1 = normalize360(meanLon + 0.5 * s1);
-    const m1 = epicycleEq(mandocca, l1, mP);
-    const l2 = normalize360(l1 + 0.5 * m1);
-    const m2 = epicycleEq(mandocca, l2, mP);
-    return normalize360(meanLon + m2);
-  }
-
-  // Classical & Makaranda presets: standard Surya Siddhanta epicycles & Mandocca
-  const effAhargana = chart.ahargana + chart.bhujantaraMinutes / 1440.0;
-  const kalpaFraction = (452.75 + effAhargana / MAHAYUGA_CIVIL_DAYS) / 1000.0;
-  const mandocca = normalize360(positiveMod(kalpaFraction * revsPerKalpa, 1.0) * 360);
-
-  const classicalMandaEq = (
-    apogee: number,
-    lon: number,
-    [cEven, cOdd]: [number, number]
+  const epicycleEq = (
+    target: number,
+    current: number,
+    [cEven, cDiff, shiftDeg]: [number, number, number]
   ): number => {
-    const sinK = Math.sin(normalize360(apogee - lon) * DEG_TO_RAD);
-    const epi = cEven - (cEven - cOdd) * Math.abs(sinK);
-    const ratio = Math.max(-1, Math.min(1, (epi / 360.0) * sinK));
-    return (Math.asin(ratio) * 180) / Math.PI;
+    let delta = normalize360(target - current);
+    let sign = 1;
+    if (delta > 180) {
+      delta = 360 - delta;
+      sign = -1;
+    }
+    const k = Math.max(1e-14, delta);
+    const kRad = k * DEG_TO_RAD;
+    const kShiftRad = (k + shiftDeg * Math.sin(kRad)) * DEG_TO_RAD;
+    const r = (cEven - cDiff * Math.sin(kRad)) / 360.0;
+    return (
+      ((Math.atan((r * Math.sin(kShiftRad)) / (1 + r * Math.cos(kShiftRad))) * 180) /
+        Math.PI) *
+      sign
+    );
   };
 
-  const classicalShighraEq = (
-    shighrochcha: number,
-    lon: number,
-    [cEven, cOdd]: [number, number]
-  ): number => {
-    const sRad = normalize360(shighrochcha - lon) * DEG_TO_RAD;
-    const sinS = Math.sin(sRad);
-    const cosS = Math.cos(sRad);
-    const epi = cEven - (cEven - cOdd) * Math.abs(sinS);
-    const r = epi / 360.0;
-    return (Math.atan2(r * sinS, 1 + r * cosS) * 180) / Math.PI;
-  };
-
-  const mEpi = CLASSICAL_MANDA_EPICYCLE[planetId];
-  const sEpi = CLASSICAL_SHIGHRA_EPICYCLE[planetId];
-  const s1 = classicalShighraEq(meanSun, meanLon, sEpi);
+  const mP = SUPERIOR_MANDA_PARAMS[planetId];
+  const sP = SUPERIOR_SHIGHRA_PARAMS[planetId];
+  const s1 = epicycleEq(meanSun, meanLon, sP);
   const l1 = normalize360(meanLon + 0.5 * s1);
-  const m1 = classicalMandaEq(mandocca, l1, mEpi);
+  const m1 = epicycleEq(mandocca, l1, mP);
   const l2 = normalize360(l1 + 0.5 * m1);
-  const m2 = classicalMandaEq(mandocca, l2, mEpi);
+  const m2 = epicycleEq(mandocca, l2, mP);
   return normalize360(meanLon + m2);
 }
 
@@ -981,9 +930,12 @@ export function computeBalaAnalysis(
 
   const kalaLords = computeKalaLords(chart, planetMap);
 
-  // Precompute Natonnata day/night strengths from Local Mean Time
-  const lmt = positiveMod(chart.localMeanTimeHours, 24);
-  const distFromMidnight = lmt <= 12 ? lmt : 24 - lmt; // 0 at midnight, 12 at noon
+  // Precompute Natonnata day/night strengths from True Local Solar Time (LMT + Bhujantara)
+  const tst = positiveMod(
+    chart.localMeanTimeHours + chart.bhujantaraMinutes / 60,
+    24
+  );
+  const distFromMidnight = tst <= 12 ? tst : 24 - tst; // 0 at midnight, 12 at noon
   const dayNatonnata = (distFromMidnight / 12) * 60;
   const nightNatonnata = 60 - dayNatonnata;
 
@@ -1026,12 +978,15 @@ export function computeBalaAnalysis(
           ? dayNatonnata
           : nightNatonnata;
 
+    // Phalit.exe v9.6.3 parity: Moon's Paksha Bala is NOT doubled in Kala Bala,
+    // and afflicted/combust Mercury receives malefic Paksha Bala (60 - pakshaBase)
     const paksha =
-      pid === 'Moon'
-        ? 2 * pakshaBase
-        : pid === 'Jupiter' || pid === 'Venus' || pid === 'Mercury'
-          ? pakshaBase
-          : 60 - pakshaBase;
+      pid === 'Moon' ||
+      pid === 'Jupiter' ||
+      pid === 'Venus' ||
+      (pid === 'Mercury' && kalaLords.isMercuryBenefic)
+        ? pakshaBase
+        : 60 - pakshaBase;
 
     const tribhaga =
       (pid === 'Jupiter' ? 60 : 0) +
@@ -1050,9 +1005,8 @@ export function computeBalaAnalysis(
     const ayana = pid === 'Sun' ? 2 * ayanaBase : ayanaBase;
 
     // A08_CheshtaaBal & A38_Bala parity:
-    // Ayana Bala stays in Kala Bala ONLY for Moon; for Sun and the 5 Tara Grahas
-    // it is carried inside Cheshta Bala instead of Kala Bala.
-    const ayanaInKala = pid === 'Moon' ? ayanaBase : 0;
+    // Ayana Bala is carried in Cheshta Bala across all 7 planets; Kala Bala is pure temporal strength
+    const ayanaInKala = 0;
 
     const kalaTotal =
       natonnata + paksha + tribhaga + abda + masa + vara + hora + ayanaInKala;
@@ -1080,9 +1034,9 @@ export function computeBalaAnalysis(
       cheshtaRaw = ayana; // 2 * ayanaBase
       cheshta = ayana;
     } else if (pid === 'Moon') {
-      // Undoubled pakshaBase (e / 3) for Moon Cheshta Bala; Moon's Kala Paksha remains doubled
+      // Undoubled pakshaBase (e / 3) + ayanaBase for Moon Cheshta Bala
       cheshtaRaw = pakshaBase;
-      cheshta = pakshaBase;
+      cheshta = pakshaBase + ayanaBase;
     } else if (pid === 'Mercury' || pid === 'Venus') {
       const shighrochcha =
         pid === 'Mercury' ? mercuryShighrochcha : venusShighrochcha;
@@ -1207,7 +1161,7 @@ export function computeBalaAnalysis(
     planetById[row.planetId] = row;
   }
 
-  // G. Exact Bhavabala (`A12_BhaavBal` default + Classical +Adhipati mode) for all 12 Sripati Bhavas
+  // G. Locked Vinay Jha Bhavabala (`A12_BhaavBal`) for all 12 Sripati Bhavas
   const bhavas: BhavaBalaRow[] = chart.bhavaCusps.map((cusp) => {
     // 1. Bhava Digbala
     const { category, powerlessHouse } = getBhavaSignCategory(
@@ -1218,9 +1172,8 @@ export function computeBalaAnalysis(
     const digBala =
       Math.abs(shortestAngleDiff(cusp.cusp, powerlessCusp)) / 3;
 
-    // 2. Bhavadhipati Bala (full Shadbala for Classical mode) & Lord Drishti (for Vinay Jha A12_BhaavBal)
+    // 2. Lord Drishti (`A12_BhaavBal`: aspect Virupas cast by Bhava Madhya sign lord onto the cusp / 4)
     const lord = RASHI_LORDS[cusp.signIndex];
-    const adhipatiBala = planetById[lord].totalVirupas;
     const lordDrishti =
       computeSphutaDrishtiVirupas(lord, planetMap[lord].longitude, cusp.cusp) / 4;
 
@@ -1272,7 +1225,7 @@ export function computeBalaAnalysis(
       diurnalReason = 'Nocturnal sign (Nighttime birth)';
     }
 
-    // Vinay Jha (A12_BhaavBal): adhipatiBala = 0, includes lordDrishti instead
+    // Locked Vinay Jha (A12_BhaavBal): Digbala + Lord Drishti + Bhava Drishti + Occupancy + Diurnal
     const totalExact =
       digBala +
       lordDrishti +
@@ -1280,15 +1233,6 @@ export function computeBalaAnalysis(
       occupancyModifier +
       diurnalSandhyaBonus;
     const totalVirupas = Math.round(totalExact);
-
-    // Classical (+Adhipati Shadbala): includes full adhipatiBala
-    const classicalTotalExact =
-      digBala +
-      adhipatiBala +
-      drishtiBala +
-      occupancyModifier +
-      diurnalSandhyaBonus;
-    const classicalTotalVirupas = Math.round(classicalTotalExact);
 
     return {
       house: cusp.house,
@@ -1299,7 +1243,6 @@ export function computeBalaAnalysis(
       lord,
       signCategory: category,
       digBala,
-      adhipatiBala,
       lordDrishti,
       drishtiBala,
       occupancyModifier,
@@ -1310,31 +1253,16 @@ export function computeBalaAnalysis(
       totalVirupas,
       totalRupas: totalVirupas / 60,
       rank: 1,
-      classicalTotalExact,
-      classicalTotalVirupas,
-      classicalTotalRupas: classicalTotalVirupas / 60,
-      classicalRank: 1,
     };
   });
 
-  // Rank 12 Bhavas (1 = strongest .. 12 = weakest) for Vinay Jha A12_BhaavBal mode
+  // Rank 12 Bhavas (1 = strongest .. 12 = weakest) under Vinay Jha A12_BhaavBal
   const bhavaOrderVinayJha = [...bhavas].sort((a, b) => {
     if (b.totalVirupas !== a.totalVirupas) return b.totalVirupas - a.totalVirupas;
     return b.totalExact - a.totalExact;
   });
   bhavaOrderVinayJha.forEach((b, idx) => {
     b.rank = idx + 1;
-  });
-
-  // Rank 12 Bhavas (1 = strongest .. 12 = weakest) for Classical +Adhipati mode
-  const bhavaOrderClassical = [...bhavas].sort((a, b) => {
-    if (b.classicalTotalVirupas !== a.classicalTotalVirupas) {
-      return b.classicalTotalVirupas - a.classicalTotalVirupas;
-    }
-    return b.classicalTotalExact - a.classicalTotalExact;
-  });
-  bhavaOrderClassical.forEach((b, idx) => {
-    b.classicalRank = idx + 1;
   });
 
   // H. Vinay Jha Final Bala (`modFinalBala` — Geometric Uchchadi × Shadbala for all 9 Grahas)
@@ -1395,7 +1323,5 @@ export function computeBalaAnalysis(
     weakestPlanet: stdOrder[stdOrder.length - 1],
     strongestBhava: bhavaOrderVinayJha[0],
     weakestBhava: bhavaOrderVinayJha[bhavaOrderVinayJha.length - 1],
-    strongestBhavaClassical: bhavaOrderClassical[0],
-    weakestBhavaClassical: bhavaOrderClassical[bhavaOrderClassical.length - 1],
   };
 }

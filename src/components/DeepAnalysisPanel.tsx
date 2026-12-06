@@ -1,10 +1,14 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import {
   AdvancedKundaleeResult,
   DEVATA_VARGA_IDS,
   DevataVargaId,
 } from '../engine/advancedKundalee';
-import { AprakashGrahaPosition } from '../engine/kundaleeAnalysis';
+import { AprakashGrahaPosition, UchchadiInfo } from '../engine/kundaleeAnalysis';
+import {
+  computeDetailedArudhaPositions,
+  computeGrahaRashmi,
+} from '../engine/natalReferenceEngine';
 import {
   ChartCalculationResult,
   PLANET_META,
@@ -16,6 +20,7 @@ interface DeepAnalysisPanelProps {
   chart: ChartCalculationResult;
   advanced: AdvancedKundaleeResult;
   aprakashGrahas: AprakashGrahaPosition[];
+  uchchadi?: Record<PlanetId, UchchadiInfo>;
   hoveredPlanet: PlanetId | null;
   onHoverPlanet: (id: PlanetId | null) => void;
 }
@@ -30,12 +35,22 @@ export const DeepAnalysisPanel: React.FC<DeepAnalysisPanelProps> = ({
   chart,
   advanced,
   aprakashGrahas,
+  uchchadi,
   hoveredPlanet,
   onHoverPlanet,
 }) => {
-  const { devataRows, vargottamaPushkara, sambandh, arudhaPadas } = advanced;
+  const { devataRows, vargottamaPushkara, sambandh } = advanced;
   const highlightedBodies = vargottamaPushkara.filter((v) => v.hasAnyHighlight);
   const { gulika, pranapada } = chart.specialLagnas;
+
+  const detailedArudhas = useMemo(
+    () => computeDetailedArudhaPositions(chart),
+    [chart]
+  );
+  const grahaRashmi = useMemo(
+    () => computeGrahaRashmi(chart, uchchadi),
+    [chart, uchchadi]
+  );
 
   const hoverBody = (id: 'Lagna' | PlanetId | null) => {
     if (!id || id === 'Lagna') {
@@ -230,71 +245,276 @@ export const DeepAnalysisPanel: React.FC<DeepAnalysisPanelProps> = ({
         </section>
       </div>
 
-      {/* Row 2: Arudha Padas (A1–A12, AL & UL) */}
-      <section className="bg-[#11161F] border border-[#222B3A] rounded-lg overflow-hidden">
-        <div className="px-5 py-3.5 border-b border-[#1E2634] flex flex-wrap items-baseline justify-between gap-2">
-          <div>
-            <h2 className="font-serif text-lg font-semibold text-[#F2ECE0] tracking-wide">
-              Arudha Padas (A1–A12, AL &amp; UL)
-            </h2>
-            <p className="text-xs text-[#8994A7] mt-0.5">
-              BPHS / Jaimini Bhava Padas with classical 1st/7th exception (+10 shift) &amp; dual-lordship resolution
-            </p>
+      {/* Row 2: 12 Bhava Arudha Positions (Show → Arudha positions) & Graha Rashmi (Show → Rays) */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+        {/* 12 Bhava Arudhas Table (7 cols) */}
+        <section className="xl:col-span-7 bg-[#11161F] border border-[#222B3A] rounded-lg overflow-hidden">
+          <div className="px-5 py-3.5 border-b border-[#1E2634] flex flex-wrap items-baseline justify-between gap-2">
+            <div>
+              <h2 className="font-serif text-lg font-semibold text-[#F2ECE0] tracking-wide">
+                12 Bhava Arudha Positions (AL / A1 – UL / A12)
+              </h2>
+              <p className="text-xs text-[#8994A7] mt-0.5">
+                BPHS sign-distance projection with classical 1st/7th exception (+10 shift) &amp; occupants
+              </p>
+            </div>
+            <span className="text-[11px] text-[#F2D184] font-mono">
+              AL: {detailedArudhas[0].arudhaSignAbbr} (H{detailedArudhas[0].arudhaHouseFromLagna}) · UL:{' '}
+              {detailedArudhas[11].arudhaSignAbbr} (H{detailedArudhas[11].arudhaHouseFromLagna})
+            </span>
           </div>
-          <span className="text-[11px] text-[#7D889B] font-mono">
-            AL = {arudhaPadas[0].arudhaSignName} (H{arudhaPadas[0].arudhaHouseFromLagna}) · UL ={' '}
-            {arudhaPadas[11].arudhaSignName} (H{arudhaPadas[11].arudhaHouseFromLagna})
-          </span>
-        </div>
 
-        <div className="p-4 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6 gap-2.5">
-          {arudhaPadas.map((ap) => {
-            const isKeyPada = ap.house === 1 || ap.house === 12;
-            return (
-              <div
-                key={ap.house}
-                title={ap.note}
-                onMouseEnter={() => onHoverPlanet(ap.lord)}
-                onMouseLeave={() => onHoverPlanet(null)}
-                className={`p-3 rounded-md border transition-colors ${
-                  isKeyPada
-                    ? 'bg-[#D4A853]/[0.07] border-[#D4A853]/40'
-                    : 'bg-[#0D1118] border-[#1E2634] hover:border-[#2E3A4F]'
-                }`}
-              >
-                <div className="flex items-baseline justify-between gap-1">
-                  <span
-                    className={`font-mono text-xs font-semibold ${
-                      isKeyPada ? 'text-[#F2D184]' : 'text-[#D4A853]'
-                    }`}
-                  >
-                    {ap.code}
-                  </span>
-                  <span className="font-mono text-[10.5px] text-[#7D889B]">
-                    H{ap.arudhaHouseFromLagna}
-                  </span>
-                </div>
-                <div className="text-sm font-medium text-[#F2ECE0] mt-1 truncate">
-                  {ap.arudhaSignName}
-                </div>
-                <div className="text-[10.5px] text-[#7E899B] truncate mt-0.5">
-                  {ap.name}
-                </div>
-                <div className="mt-1.5 pt-1.5 border-t border-[#1A212E] flex items-center justify-between text-[10px] text-[#8A95A8]">
-                  <span>
-                    Lord: <strong className="text-[#C8D0DC] font-medium">{PLANET_META[ap.lord].abbr}</strong>
-                  </span>
-                  {ap.exceptionApplied && (
-                    <span className="text-amber-300 font-mono" title={ap.note}>
-                      +10 exc.
-                    </span>
-                  )}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </section>
+          <div className="overflow-x-auto overscroll-x-contain">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="bg-[#0D1118] border-b border-[#1F2735] text-[11px] text-[#7F8B9E]">
+                  <th className="py-2 pl-4 pr-2 sticky left-0 z-10 bg-[#0D1118] border-r border-[#1A212E] whitespace-nowrap">
+                    Pada / House
+                  </th>
+                  <th className="py-2 px-2 whitespace-nowrap">Sign</th>
+                  <th className="py-2 px-2 whitespace-nowrap">Lord</th>
+                  <th className="py-2 px-2 whitespace-nowrap">Lord&apos;s Sign</th>
+                  <th className="py-2 px-2 whitespace-nowrap">Arudha Sign</th>
+                  <th className="py-2 pl-2 pr-4 whitespace-nowrap text-right">
+                    Occupants
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#1A212E]">
+                {detailedArudhas.map((row) => {
+                  const isLordHovered = hoveredPlanet === row.lord;
+                  return (
+                    <tr
+                      key={row.house}
+                      title={row.exceptionNote}
+                      onMouseEnter={() => onHoverPlanet(row.lord)}
+                      onMouseLeave={() => onHoverPlanet(null)}
+                      className={`transition-colors group ${
+                        isLordHovered
+                          ? 'bg-[#D4A853]/12'
+                          : row.isPrimaryPada
+                            ? 'bg-[#D4A853]/[0.06] hover:bg-[#D4A853]/10'
+                            : 'hover:bg-[#171E2B]/70'
+                      }`}
+                    >
+                      <td
+                        className={`py-2 pl-4 pr-2 whitespace-nowrap sticky left-0 z-10 border-r border-[#1A212E] transition-colors ${
+                          isLordHovered
+                            ? 'bg-[#21201C]'
+                            : row.isPrimaryPada
+                              ? 'bg-[#171C24]'
+                              : 'bg-[#11161F] group-hover:bg-[#171E2B]'
+                        }`}
+                      >
+                        <span
+                          className={`font-mono font-semibold mr-2 ${
+                            row.isPrimaryPada ? 'text-[#F2D184]' : 'text-[#D4A853]'
+                          }`}
+                        >
+                          {row.code}
+                        </span>
+                        <span className="text-[#9DA6B5] font-mono text-[11px]">
+                          H{row.house}
+                        </span>
+                        {row.house === 12 && (
+                          <span className="ml-1.5 text-[10px] font-mono text-[#F2D184] uppercase">
+                            Upapada
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-2 px-2 whitespace-nowrap text-[#C8D0DC]">
+                        {row.houseSignName}
+                      </td>
+                      <td className="py-2 px-2 whitespace-nowrap text-[#EAE4D7] font-medium">
+                        {row.lord}
+                      </td>
+                      <td className="py-2 px-2 whitespace-nowrap text-[#9DA6B5]">
+                        {row.lordSignName}{' '}
+                        <span className="font-mono text-[10.5px] text-[#7D889B]">
+                          (H{row.lordHouseFromLagna})
+                        </span>
+                      </td>
+                      <td className="py-2 px-2 whitespace-nowrap">
+                        <span
+                          className={`font-medium ${
+                            row.isPrimaryPada ? 'text-[#F2D184]' : 'text-[#F2ECE0]'
+                          }`}
+                        >
+                          {row.arudhaSignName}
+                        </span>{' '}
+                        <span className="font-mono text-[10.5px] text-[#8D97A7]">
+                          (H{row.arudhaHouseFromLagna})
+                        </span>
+                        {row.exceptionApplied && (
+                          <span
+                            className="ml-1.5 text-[10px] font-mono text-amber-300"
+                            title={row.exceptionNote}
+                          >
+                            +10
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-2 pl-2 pr-4 text-right whitespace-nowrap font-mono">
+                        {row.occupants.length === 0 ? (
+                          <span className="text-[#556075]">—</span>
+                        ) : (
+                          <div className="inline-flex items-center justify-end gap-1">
+                            {row.occupants.map((occ) => (
+                              <span
+                                key={occ.id}
+                                onMouseEnter={(e) => {
+                                  e.stopPropagation();
+                                  onHoverPlanet(occ.id);
+                                }}
+                                onMouseLeave={() => onHoverPlanet(null)}
+                                className={`px-1.5 py-0.5 rounded text-[10.5px] border ${
+                                  hoveredPlanet === occ.id
+                                    ? 'bg-[#D4A853]/25 border-[#D4A853]/60 text-[#F2D184]'
+                                    : 'bg-[#0D1118] border-[#252F40] text-[#D8DFEB]'
+                                }`}
+                              >
+                                {occ.abbr}
+                                {occ.isRetrograde ? '®' : ''}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        {/* Graha Rashmi / Planetary Rays Table (Show → Rays, 5 cols) */}
+        <section className="xl:col-span-5 bg-[#11161F] border border-[#222B3A] rounded-lg overflow-hidden">
+          <div className="px-5 py-3.5 border-b border-[#1E2634] flex flex-wrap items-baseline justify-between gap-2">
+            <div>
+              <h2 className="font-serif text-lg font-semibold text-[#F2ECE0] tracking-wide">
+                Graha Rashmi (Planetary Rays)
+              </h2>
+              <p className="text-xs text-[#8994A7] mt-0.5">
+                Classical BPHS arc from Neecha (0) to Uchcha (Max: Su 10, Mo 9, Ma 5, Me 5, Ju 7, Ve 8, Sa 5)
+              </p>
+            </div>
+            <span className="font-mono tabular-nums text-xs text-[#F2D184] shrink-0">
+              Total: {grahaRashmi.totalNetRashmi.toFixed(2)}
+            </span>
+          </div>
+
+          <div className="overflow-x-auto overscroll-x-contain">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="bg-[#0D1118] border-b border-[#1F2735] text-[11px] text-[#7F8B9E]">
+                  <th className="py-2 pl-4 pr-2 sticky left-0 z-10 bg-[#0D1118] border-r border-[#1A212E] whitespace-nowrap">
+                    Graha
+                  </th>
+                  <th className="py-2 px-2 text-right whitespace-nowrap">Max</th>
+                  <th className="py-2 px-2 text-right whitespace-nowrap">
+                    Neecha Arc
+                  </th>
+                  <th className="py-2 px-2 text-right whitespace-nowrap">Base</th>
+                  <th className="py-2 px-2 whitespace-nowrap">Modifier</th>
+                  <th className="py-2 pl-2 pr-4 text-right whitespace-nowrap">
+                    Net Rays
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#1A212E]">
+                {grahaRashmi.rows.map((r) => {
+                  const isHovered = hoveredPlanet === r.planetId;
+                  return (
+                    <tr
+                      key={r.planetId}
+                      onMouseEnter={() => onHoverPlanet(r.planetId)}
+                      onMouseLeave={() => onHoverPlanet(null)}
+                      className={`transition-colors group ${
+                        isHovered ? 'bg-[#D4A853]/12' : 'hover:bg-[#171E2B]/70'
+                      }`}
+                    >
+                      <td
+                        className={`py-2 pl-4 pr-2 whitespace-nowrap sticky left-0 z-10 border-r border-[#1A212E] transition-colors ${
+                          isHovered
+                            ? 'bg-[#21201C]'
+                            : 'bg-[#11161F] group-hover:bg-[#171E2B]'
+                        }`}
+                      >
+                        <span className="font-mono text-[11px] font-semibold text-[#D4A853] mr-1.5">
+                          {r.abbr}
+                        </span>
+                        <span className="text-[#EAE4D7] font-medium">
+                          {r.planetId}
+                        </span>
+                      </td>
+                      <td className="py-2 px-2 text-right font-mono tabular-nums text-[#8D97A7]">
+                        {r.maxRays}
+                      </td>
+                      <td className="py-2 px-2 text-right font-mono tabular-nums text-[#C8D0DC] whitespace-nowrap">
+                        {r.arcFromNeechaDeg.toFixed(1)}°
+                      </td>
+                      <td className="py-2 px-2 text-right font-mono tabular-nums text-[#9DA6B5]">
+                        {r.baseRashmi.toFixed(2)}
+                      </td>
+                      <td className="py-2 px-2 whitespace-nowrap text-[11px]">
+                        <span
+                          className={
+                            r.isCombust
+                              ? 'text-rose-400 font-medium'
+                              : r.modifierMultiplier > 1
+                                ? 'text-emerald-300'
+                                : r.modifierMultiplier < 1
+                                  ? 'text-amber-300'
+                                  : 'text-[#8994A7]'
+                          }
+                        >
+                          {r.modifierNotes.join(', ')}
+                        </span>
+                      </td>
+                      <td className="py-2 pl-2 pr-4 text-right font-mono tabular-nums font-semibold">
+                        <span
+                          className={
+                            r.isCombust
+                              ? 'text-rose-400'
+                              : r.netRashmi >= r.maxRays * 0.7
+                                ? 'text-emerald-300'
+                                : 'text-[#F2D184]'
+                          }
+                        >
+                          {r.netRashmi.toFixed(2)}
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+              <tfoot>
+                <tr className="bg-[#0D1118] border-t border-[#222B3A]">
+                  <td className="py-2.5 pl-4 pr-2 sticky left-0 z-10 bg-[#0D1118] border-r border-[#1A212E] font-semibold text-[#F2ECE0] whitespace-nowrap">
+                    Total Chart Rashmi
+                  </td>
+                  <td className="py-2.5 px-2 text-right font-mono tabular-nums text-[#8D97A7]">
+                    {grahaRashmi.maxPossibleBase}
+                  </td>
+                  <td className="py-2.5 px-2 text-right font-mono text-[#6E7A8D]">
+                    —
+                  </td>
+                  <td className="py-2.5 px-2 text-right font-mono tabular-nums text-[#C8D0DC]">
+                    {grahaRashmi.totalBaseRashmi.toFixed(2)}
+                  </td>
+                  <td className="py-2.5 px-2 text-[11px] text-[#9DA6B5] whitespace-nowrap">
+                    {grahaRashmi.classicalGrade}
+                  </td>
+                  <td className="py-2.5 pl-2 pr-4 text-right font-mono tabular-nums font-semibold text-[#F2D184]">
+                    {grahaRashmi.totalNetRashmi.toFixed(2)}
+                  </td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        </section>
+      </div>
 
       {/* Row 3: 4-Type Sambandh Matrix (Parivartana, Bhavesha-Drishti, Yuti, Mutual Full Drishti) */}
       <section className="bg-[#11161F] border border-[#222B3A] rounded-lg overflow-hidden">

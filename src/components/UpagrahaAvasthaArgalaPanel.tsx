@@ -66,15 +66,15 @@ function getDeeptadiBadgeStyle(state: DeeptadiAvastha): string {
     case 'Swastha':
       return 'bg-emerald-500/14 border-emerald-500/35 text-emerald-300';
     case 'Pramudita':
-    case 'Shanta':
+    case 'Shaanta':
       return 'bg-teal-500/12 border-teal-500/30 text-teal-300';
-    case 'Dina':
+    case 'Deena':
       return 'bg-[#1C2434] border-[#2C374D] text-[#C8D0DC]';
-    case 'Dukha':
+    case 'Duhkhita':
     case 'Vikala':
       return 'bg-amber-500/12 border-amber-500/30 text-amber-300';
     case 'Khala':
-    case 'Kopita':
+    case 'Kopee':
       return 'bg-rose-500/14 border-rose-500/35 text-rose-300';
   }
 }
@@ -507,15 +507,20 @@ export const UpagrahaAvasthaArgalaPanel: React.FC<UpagrahaAvasthaArgalaPanelProp
                             {row.jagradadiNote}
                           </div>
                         </td>
-                        <td className="py-2.5 pl-3 pr-4 whitespace-nowrap">
-                          <span
-                            className={`inline-block px-2 py-0.5 text-[11px] font-medium rounded border ${getDeeptadiBadgeStyle(
-                              row.deeptadi
-                            )}`}
-                          >
-                            {row.deeptadi}
-                          </span>
-                          <div className="text-[10px] text-[#7D889B] mt-0.5">
+                        <td className="py-2.5 pl-3 pr-4">
+                          <div className="flex flex-wrap gap-1">
+                            {row.deeptadiStates.map((state) => (
+                              <span
+                                key={state}
+                                className={`inline-block px-2 py-0.5 text-[11px] font-medium rounded border ${getDeeptadiBadgeStyle(
+                                  state
+                                )}`}
+                              >
+                                {state}
+                              </span>
+                            ))}
+                          </div>
+                          <div className="text-[10px] text-[#7D889B] mt-1">
                             {row.deeptadiNote}
                           </div>
                         </td>

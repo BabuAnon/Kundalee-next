@@ -22,7 +22,12 @@ import {
   calculateBirthChart,
   normalize360,
 } from './suryaSiddhanta';
-import { computeDivisionalPosition } from './vargaEngine';
+import { computeArudhaPadas } from './advancedKundalee';
+import {
+  computeDivisionalPosition,
+  findAtmakarakaInfo,
+  getVargaMeta,
+} from './vargaEngine';
 
 // ===========================================================================
 // A. UCHCHADI GOCHAR & ASHTAKAVARGA TRANSIT ENGINE (A53)
@@ -927,7 +932,7 @@ export function computeSarvatobhadraChakra(
     const lon =
       division === 1
         ? normalize360(p.longitude)
-        : computeDivisionalPosition(p.longitude, division, false).vargaLon;
+        : computeDivisionalPosition(p.longitude, division).vargaLon;
 
     // Classify Shubha vs Papa per A22
     let nature: 'Shubha' | 'Papa';
@@ -1167,10 +1172,20 @@ export interface SudarshanaProgressionLevel {
   spanLabel: string;
 }
 
+export type SudarshanaBasis =
+  | { kind: 'varga'; division: number }
+  | { kind: 'arudha' }
+  | { kind: 'karakamsha' };
+
 export interface SudarshanaChakraResult {
-  lagnaRing: SudarshanaSector[]; // Inner ring (H1 = Natal Lagna)
-  moonRing: SudarshanaSector[]; // Middle ring (H1 = Natal Moon)
-  sunRing: SudarshanaSector[]; // Outer ring (H1 = Natal Sun)
+  basis: SudarshanaBasis;
+  basisCode: string;
+  basisLabel: string;
+  innerRingLabel: string;
+  innerRingShort: string;
+  lagnaRing: SudarshanaSector[]; // Inner ring (H1 = Basis Lagna / AL / KL)
+  moonRing: SudarshanaSector[]; // Middle ring (H1 = Basis Moon)
+  sunRing: SudarshanaSector[]; // Outer ring (H1 = Basis Sun)
   ageYears: number;
   isPreBirth: boolean;
   yearProgression: SudarshanaProgressionLevel;
@@ -1203,13 +1218,99 @@ function jdToIsoDate(jdUT: number, utcOffsetHours: number): string {
 
 export function computeSudarshanaChakra(
   natalChart: ChartCalculationResult,
-  transitChart: ChartCalculationResult
+  transitChart: ChartCalculationResult,
+  basis: SudarshanaBasis = { kind: 'varga', division: 1 }
 ): SudarshanaChakraResult {
+  let lagnaBase: number;
+  let moonBase: number;
+  let sunBase: number;
+  let basisCode: string;
+  let basisLabel: string;
+  let innerRingLabel: string;
+  let innerRingShort: string;
+
+  let basisPlanets: Array<{
+    id: PlanetId;
+    abbr: string;
+    isRetrograde: boolean;
+    signIndex: number;
+    degreeInSign: number;
+  }>;
+
+  if (basis.kind === 'arudha') {
+    const arudhaList = computeArudhaPadas(natalChart);
+    const al = arudhaList[0];
+    lagnaBase = al.arudhaSignIndex;
+    moonBase = natalChart.planets[1].signIndex;
+    sunBase = natalChart.planets[0].signIndex;
+    basisCode = 'AL';
+    basisLabel = `Arudha Lagna (AL · ${al.arudhaSignName})`;
+    innerRingLabel = 'Arudha Lagna (AL)';
+    innerRingShort = 'AL';
+    basisPlanets = natalChart.planets.map((p) => ({
+      id: p.id,
+      abbr: p.abbr,
+      isRetrograde: p.isRetrograde,
+      signIndex: p.signIndex,
+      degreeInSign: p.degreeInSign,
+    }));
+  } else if (basis.kind === 'karakamsha') {
+    const akInfo = findAtmakarakaInfo(natalChart);
+    lagnaBase = akInfo.d9SignIndex;
+    basisPlanets = natalChart.planets.map((p) => {
+      const pos = computeDivisionalPosition(p.longitude, 9);
+      return {
+        id: p.id,
+        abbr: p.abbr,
+        isRetrograde: p.isRetrograde,
+        signIndex: pos.vargaSign,
+        degreeInSign: pos.vargaDegInSign,
+      };
+    });
+    sunBase = basisPlanets[0].signIndex;
+    moonBase = basisPlanets[1].signIndex;
+    basisCode = 'KL';
+    basisLabel = `Karakamsha (KL · AK ${akInfo.planetId} D9 ${akInfo.d9SignName})`;
+    innerRingLabel = 'Karakamsha (KL)';
+    innerRingShort = 'KL';
+  } else {
+    const D = Math.max(1, Math.min(60, Math.round(basis.division)));
+    const meta = getVargaMeta(D);
+    if (D === 1) {
+      lagnaBase = natalChart.ascendant.signIndex;
+      basisPlanets = natalChart.planets.map((p) => ({
+        id: p.id,
+        abbr: p.abbr,
+        isRetrograde: p.isRetrograde,
+        signIndex: p.signIndex,
+        degreeInSign: p.degreeInSign,
+      }));
+    } else {
+      lagnaBase = computeDivisionalPosition(natalChart.ascendant.longitude, D).vargaSign;
+      basisPlanets = natalChart.planets.map((p) => {
+        const pos = computeDivisionalPosition(p.longitude, D);
+        return {
+          id: p.id,
+          abbr: p.abbr,
+          isRetrograde: p.isRetrograde,
+          signIndex: pos.vargaSign,
+          degreeInSign: pos.vargaDegInSign,
+        };
+      });
+    }
+    sunBase = basisPlanets[0].signIndex;
+    moonBase = basisPlanets[1].signIndex;
+    basisCode = meta.code;
+    basisLabel = `${meta.code} · ${meta.name}`;
+    innerRingLabel = D === 1 ? 'Lagna Ring' : `${meta.code} Lagna`;
+    innerRingShort = D === 1 ? 'Lag' : `${meta.code}L`;
+  }
+
   const buildRing = (baseSign: number): SudarshanaSector[] => {
     const sectors: SudarshanaSector[] = [];
     for (let h = 1; h <= 12; h++) {
       const signIndex = (baseSign + h - 1) % 12;
-      const occupants = natalChart.planets
+      const occupants = basisPlanets
         .filter((p) => p.signIndex === signIndex)
         .map((p) => ({
           id: p.id,
@@ -1227,10 +1328,6 @@ export function computeSudarshanaChakra(
     }
     return sectors;
   };
-
-  const lagnaBase = natalChart.ascendant.signIndex;
-  const moonBase = natalChart.planets[1].signIndex;
-  const sunBase = natalChart.planets[0].signIndex;
 
   const lagnaRing = buildRing(lagnaBase);
   const moonRing = buildRing(moonBase);
@@ -1283,6 +1380,11 @@ export function computeSudarshanaChakra(
   });
 
   return {
+    basis,
+    basisCode,
+    basisLabel,
+    innerRingLabel,
+    innerRingShort,
     lagnaRing,
     moonRing,
     sunRing,

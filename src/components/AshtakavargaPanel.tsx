@@ -3,6 +3,7 @@ import {
   ASHTAKAVARGA_PLANETS,
   AshtakavargaReductionMode,
   AshtakavargaResult,
+  computeDivisionalAshtakavarga,
 } from '../engine/ashtakavarga';
 import {
   ChartCalculationResult,
@@ -15,6 +16,7 @@ import {
   A54_RASHI_GUNAKARAS,
   computeA54ShodhanaAshtakavarga,
 } from '../engine/v07bEngine';
+import { SHODASHAVARGA_DIVISIONS, getVargaMeta } from '../engine/vargaEngine';
 
 interface AshtakavargaPanelProps {
   chart: ChartCalculationResult;
@@ -90,6 +92,7 @@ export const AshtakavargaPanel: React.FC<AshtakavargaPanelProps> = ({
   hoveredPlanet,
   onHoverPlanet,
 }) => {
+  const [selectedDivision, setSelectedDivision] = useState<number>(1);
   const [reductionMode, setReductionMode] =
     useState<AshtakavargaReductionMode>('raw');
   const [columnOrder, setColumnOrder] = useState<ColumnOrder>('rashi');
@@ -97,15 +100,28 @@ export const AshtakavargaPanel: React.FC<AshtakavargaPanelProps> = ({
   const [a54View, setA54View] = useState<A54SubView>('pinda');
   const [triggerHouse, setTriggerHouse] = useState<9 | 10 | 11>(9);
 
-  const a54 = useMemo(
-    () => computeA54ShodhanaAshtakavarga(chart, ashtakavarga),
-    [chart, ashtakavarga]
+  const vargaMeta = useMemo(
+    () => getVargaMeta(selectedDivision),
+    [selectedDivision]
   );
 
-  const activeSet = ashtakavarga[reductionMode];
-  const lagnaSign = ashtakavarga.lagnaSignIndex;
+  const activeAshtakavarga = useMemo(
+    () =>
+      selectedDivision === 1
+        ? ashtakavarga
+        : computeDivisionalAshtakavarga(chart, selectedDivision),
+    [selectedDivision, ashtakavarga, chart]
+  );
 
-  // Ordered 12 columns (either Aries..Pisces or H1..H12 starting from Lagna)
+  const a54 = useMemo(
+    () => computeA54ShodhanaAshtakavarga(chart, activeAshtakavarga),
+    [chart, activeAshtakavarga]
+  );
+
+  const activeSet = activeAshtakavarga[reductionMode];
+  const lagnaSign = activeAshtakavarga.lagnaSignIndex;
+
+  // Ordered 12 columns (either Aries..Pisces or H1..H12 starting from Varga Lagna)
   const columns = Array.from({ length: 12 }, (_, idx) => {
     const signIndex =
       columnOrder === 'rashi' ? idx : (lagnaSign + idx) % 12;
@@ -124,7 +140,7 @@ export const AshtakavargaPanel: React.FC<AshtakavargaPanelProps> = ({
   );
 
   // Compute strongest and weakest houses
-  const houseStats = ashtakavarga.houses.map((h) => ({
+  const houseStats = activeAshtakavarga.houses.map((h) => ({
     ...h,
     value:
       reductionMode === 'raw'
@@ -145,10 +161,11 @@ export const AshtakavargaPanel: React.FC<AshtakavargaPanelProps> = ({
         <div className="px-5 py-4 border-b border-[#1E2634] flex flex-wrap items-center justify-between gap-4">
           <div>
             <h2 className="font-serif text-xl font-semibold text-[#F2ECE0] tracking-wide">
-              Parashari Ashtakavarga (BAV &amp; SAV)
+              Parashari Ashtakavarga ({vargaMeta.code} · {vargaMeta.name})
             </h2>
             <p className="text-xs text-[#8994A7] mt-0.5">
               {REDUCTION_META[reductionMode].note}
+              {selectedDivision > 1 ? ` · Locked Ancient ${vargaMeta.code} signs` : ''}
             </p>
           </div>
 
@@ -207,6 +224,48 @@ export const AshtakavargaPanel: React.FC<AshtakavargaPanelProps> = ({
               </button>
             </div>
           </div>
+        </div>
+
+        {/* Divisional Ashtakavarga Selector (16 Shodashavargas + All D1–D60) */}
+        <div className="px-5 py-2.5 border-b border-[#1A212E] bg-[#0B0E14]/75 flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex flex-wrap items-center gap-1">
+            <span className="text-[10.5px] uppercase tracking-wider text-[#7D889B] mr-1.5">
+              Varga:
+            </span>
+            {SHODASHAVARGA_DIVISIONS.map((d) => {
+              const active = selectedDivision === d;
+              return (
+                <button
+                  key={`av-d-${d}`}
+                  type="button"
+                  onClick={() => setSelectedDivision(d)}
+                  className={`px-2 py-1 rounded text-[11px] font-mono whitespace-nowrap transition-colors ${
+                    active
+                      ? 'bg-[#D4A853]/22 border border-[#D4A853]/55 text-[#F2D184] font-semibold'
+                      : 'bg-[#11161F] border border-[#222B3A] text-[#9DA6B5] hover:text-[#EAE4D7] hover:border-[#344259]'
+                  }`}
+                >
+                  D{d}
+                </button>
+              );
+            })}
+          </div>
+
+          <select
+            aria-label="Select Divisional Chart D1 to D60 for Ashtakavarga"
+            value={selectedDivision}
+            onChange={(e) => setSelectedDivision(Number(e.target.value))}
+            className="bg-[#11161F] border border-[#283244] rounded-md px-2.5 py-1 text-xs font-mono text-[#EAE4D7] focus:outline-none focus:border-[#D4A853]"
+          >
+            {Array.from({ length: 60 }, (_, idx) => idx + 1).map((d) => {
+              const m = getVargaMeta(d);
+              return (
+                <option key={`av-opt-${d}`} value={d}>
+                  {m.code} · {m.name}
+                </option>
+              );
+            })}
+          </select>
         </div>
 
         {/* Summary Strip */}
@@ -277,7 +336,7 @@ export const AshtakavargaPanel: React.FC<AshtakavargaPanelProps> = ({
               {ASHTAKAVARGA_PLANETS.map((planetId) => {
                 const row = activeSet.bav[planetId];
                 const isHovered = hoveredPlanet === planetId;
-                const natalPos = chart.planets.find((p) => p.id === planetId);
+                const vargaPlanetSign = activeAshtakavarga.planetSigns[planetId];
                 return (
                   <tr
                     key={planetId}
@@ -301,15 +360,15 @@ export const AshtakavargaPanel: React.FC<AshtakavargaPanelProps> = ({
                     </td>
                     {columns.map((col) => {
                       const val = row[col.signIndex];
-                      const isNatalOccupied = natalPos?.signIndex === col.signIndex;
+                      const isOccupied = vargaPlanetSign === col.signIndex;
                       return (
                         <td
                           key={col.signIndex}
                           title={`${planetId} BAV in ${col.signName} (H${col.houseFromLagna}): ${val} Bindus${
-                            isNatalOccupied ? ` · ${planetId} natal sign` : ''
+                            isOccupied ? ` · ${planetId} ${vargaMeta.code} sign` : ''
                           }`}
                           className={`py-2 px-2 ${getBavCellClass(val, reductionMode)} ${
-                            isNatalOccupied
+                            isOccupied
                               ? 'underline decoration-[#D4A853]/70 underline-offset-4'
                               : ''
                           }`}
@@ -549,10 +608,10 @@ export const AshtakavargaPanel: React.FC<AshtakavargaPanelProps> = ({
         <div className="px-5 py-4 border-b border-[#1E2634] flex flex-wrap items-center justify-between gap-4">
           <div>
             <h3 className="font-serif text-lg font-semibold text-[#F2ECE0] tracking-wide">
-              Shodhana &amp; Pinda Sadhana (A54_ShodhanAshtakvarg)
+              Shodhana &amp; Pinda Sadhana — {vargaMeta.code} (A54_ShodhanAshtakvarg)
             </h3>
             <p className="text-xs text-[#8994A7] mt-0.5">
-              Exact A54 Trikona &amp; Ekadhipatya reductions, Rashi/Graha/Shodhya Pinda &amp; Proc_94_1 Nakshatra/Rashi trigger points
+              Exact A54 Trikona &amp; Ekadhipatya reductions, Rashi/Graha/Shodhya Pinda &amp; Proc_94_1 triggers computed on {vargaMeta.code} ({vargaMeta.name}) signs
             </p>
           </div>
 

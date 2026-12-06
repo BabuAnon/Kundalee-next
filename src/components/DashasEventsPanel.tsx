@@ -1,12 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Calendar, ChevronDown, ChevronRight, Crosshair } from 'lucide-react';
 import {
-  CharaDashaScheme,
   KcdGatiInfo,
-  MULTI_DASHA_YEAR_MODES,
-  MultiDashaYearMode,
   TARA_SHIFT_OPTIONS,
   computeMultiDashaBundle,
+  computeVimshottariPranas,
   computeVimshottariSookshmas,
   evaluateEventDateSnapshot,
   formatDurationYMD,
@@ -19,12 +17,12 @@ import {
   PlanetId,
   formatDMS,
 } from '../engine/suryaSiddhanta';
+import { computeKharaAnd64thNavamsha } from '../engine/natalReferenceEngine';
 import { VARGA_DEFINITIONS, VargaId } from '../engine/vargas';
+import { DacSelection, DashaAarambhaModal } from './DashaAarambhaModal';
 
 interface DashasEventsPanelProps {
   chart: ChartCalculationResult;
-  yearMode: MultiDashaYearMode;
-  onChangeYearMode: (mode: MultiDashaYearMode) => void;
   taraShift: number;
   onChangeTaraShift: (shift: number) => void;
   kcdVarga: VargaId;
@@ -38,11 +36,11 @@ interface DashasEventsPanelProps {
 type DashaSubTab = 'vimshottari' | 'kalachakra' | 'ashtottari' | 'yogini' | 'chara';
 
 const DASHA_SUB_TABS: ReadonlyArray<{ id: DashaSubTab; label: string; note: string }> = [
-  { id: 'vimshottari', label: 'Vimshottari (120y)', note: 'Lomasha Tara-Shift · 4 Levels' },
-  { id: 'kalachakra', label: 'Kalachakra (A74)', note: 'D1..D60 Varga · Gati & Deha/Jeeva' },
-  { id: 'ashtottari', label: 'Ashtottari (108y)', note: '28-Star Abhijit · 3 Levels' },
-  { id: 'yogini', label: 'Yogini (36y)', note: '8-Yogini Cycle · 3 Levels' },
-  { id: 'chara', label: 'Jaimini Chara', note: 'modCharaJha (144y) & K.N. Rao' },
+  { id: 'vimshottari', label: 'Vimshottari (120y)', note: 'True Tithi · 5 Levels · DAC' },
+  { id: 'kalachakra', label: 'Kalachakra (A74)', note: 'True Tithi · D1..D60 · Deha/Jeeva' },
+  { id: 'ashtottari', label: 'Ashtottari (108y)', note: 'True Tithi · 28-Star Abhijit' },
+  { id: 'yogini', label: 'Yogini (36y)', note: 'True Tithi · 8-Yogini Cycle' },
+  { id: 'chara', label: 'Jaimini Chara', note: 'Surya Solar · modCharaJha (144y)' },
 ];
 
 const QUICK_KCD_VARGAS: ReadonlyArray<VargaId> = ['D1', 'D9', 'D10', 'D60'];
@@ -65,8 +63,6 @@ function getGatiBadgeClasses(gati: KcdGatiInfo): string {
 
 export const DashasEventsPanel: React.FC<DashasEventsPanelProps> = ({
   chart,
-  yearMode,
-  onChangeYearMode,
   taraShift,
   onChangeTaraShift,
   kcdVarga,
@@ -77,13 +73,15 @@ export const DashasEventsPanel: React.FC<DashasEventsPanelProps> = ({
   onHoverPlanet,
 }) => {
   const [activeSubTab, setActiveSubTab] = useState<DashaSubTab>('vimshottari');
-  const [charaScheme, setCharaScheme] = useState<CharaDashaScheme>('vinayjha');
 
-  // Compute all 5 Dasha systems deterministically
+  // Compute all 5 Dasha systems deterministically (locked Phalit.exe v9.6.3 clocks)
   const bundle = useMemo(
-    () => computeMultiDashaBundle(chart, yearMode, taraShift, kcdVarga, charaScheme),
-    [chart, yearMode, taraShift, kcdVarga, charaScheme]
+    () => computeMultiDashaBundle(chart, taraShift, kcdVarga),
+    [chart, taraShift, kcdVarga]
   );
+
+  // Khara Drekkana (22nd Drekkana) & 64th Navamsha (locked Ancient D9)
+  const khara64 = useMemo(() => computeKharaAnd64thNavamsha(chart), [chart]);
 
   // Synchronized 5-system snapshot for selected Event Date
   const snapshot = useMemo(
@@ -100,6 +98,8 @@ export const DashasEventsPanel: React.FC<DashasEventsPanelProps> = ({
   const [vimMdIdx, setVimMdIdx] = useState<number | null>(null);
   const [vimAdKey, setVimAdKey] = useState<string | null>(null);
   const [vimPdKey, setVimPdKey] = useState<string | null>(null);
+  const [vimSdKey, setVimSdKey] = useState<string | null>(null);
+  const [dacSelection, setDacSelection] = useState<DacSelection | null>(null);
 
   const [kcdMdIdx, setKcdMdIdx] = useState<number | null>(null);
 
@@ -119,10 +119,12 @@ export const DashasEventsPanel: React.FC<DashasEventsPanelProps> = ({
       setVimPdKey(
         `${snapshot.vimshottari.mdIndex}-${snapshot.vimshottari.ad.lord}-${snapshot.vimshottari.pd.lord}`
       );
+      setVimSdKey(null);
     } else {
       setVimMdIdx(0);
       setVimAdKey(null);
       setVimPdKey(null);
+      setVimSdKey(null);
     }
 
     setKcdMdIdx(snapshot.kalachakra ? snapshot.kalachakra.mdIndex : 0);
@@ -146,7 +148,6 @@ export const DashasEventsPanel: React.FC<DashasEventsPanelProps> = ({
     setCharaMdIdx(snapshot.chara ? snapshot.chara.mdIndex : 0);
   }, [snapshot]);
 
-  const yearCfg = MULTI_DASHA_YEAR_MODES[yearMode];
   const presetTaraOptions = useMemo(
     () => TARA_SHIFT_OPTIONS.filter((o) => o.isPreset),
     []
@@ -158,7 +159,7 @@ export const DashasEventsPanel: React.FC<DashasEventsPanelProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* Top Control Bar: Global Year-Length + Event Date Analyzer */}
+      {/* Top Control Bar: Locked Phalit.exe Clocks + Event Date Analyzer */}
       <section className="bg-[#11161F] border border-[#222B3A] rounded-lg p-4 sm:p-5 space-y-5">
         <div className="flex flex-col xl:flex-row xl:items-end justify-between gap-4">
           <div className="space-y-1">
@@ -166,39 +167,20 @@ export const DashasEventsPanel: React.FC<DashasEventsPanelProps> = ({
               Dashas &amp; Event Workbench
             </h2>
             <p className="text-xs text-[#8E98A8]">
-              Synchronized multi-system timing engine · {yearCfg.note}
+              Locked Phalit.exe v9.6.3 clocks · Nakshatra Dashas on Exact True Tithi (modTrueTithi) · Chara Dasha on Surya Siddhanta Solar Year
             </p>
           </div>
 
           <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-end gap-3">
-            {/* Global Year-Length Segmented Toggle */}
+            {/* Locked Dasha Clock Summary */}
             <div className="space-y-1">
               <div className="text-[11px] font-medium text-[#8E98A8]">
-                Year Length
+                Locked Dasha Clocks
               </div>
-              <div
-                role="group"
-                aria-label="Global Dasha year length mode"
-                className="inline-flex items-center bg-[#0B0E14] border border-[#222B3A] rounded-md p-1 gap-1"
-              >
-                {(['tithi', 'true_tithi', 'solar', 'savana'] as MultiDashaYearMode[]).map((mode) => {
-                  const cfg = MULTI_DASHA_YEAR_MODES[mode];
-                  const active = yearMode === mode;
-                  return (
-                    <button
-                      key={mode}
-                      type="button"
-                      onClick={() => onChangeYearMode(mode)}
-                      className={`px-2.5 py-1.5 rounded text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                        active
-                          ? 'bg-[#D4A853] text-[#0B0E14] font-semibold'
-                          : 'text-[#9DA6B5] hover:text-[#F2ECE0] hover:bg-[#171E2B]'
-                      }`}
-                    >
-                      {cfg.shortLabel}
-                    </button>
-                  );
-                })}
+              <div className="inline-flex flex-wrap items-center gap-2 bg-[#0B0E14] border border-[#222B3A] rounded-md px-3 py-1.5 text-xs font-mono">
+                <span className="text-[#F2D184]">Nakshatra: True Tithi</span>
+                <span className="text-[#4F5A6E]" aria-hidden="true">·</span>
+                <span className="text-[#CBD3DF]">Chara: Surya Solar</span>
               </div>
             </div>
 
@@ -263,7 +245,7 @@ export const DashasEventsPanel: React.FC<DashasEventsPanelProps> = ({
               )}
             </div>
             <div className="text-[11px] font-mono tabular-nums text-[#7D889B]">
-              1 Yr = {yearCfg.days.toFixed(4)} days
+              True Tithi (360/yr) · Solar (365.2588d)
             </div>
           </div>
 
@@ -560,6 +542,65 @@ export const DashasEventsPanel: React.FC<DashasEventsPanelProps> = ({
                   Balance: {bundle.vimshottari.balanceLabel}
                 </span>
               </div>
+              {/* Compact Khara Drekkana (22nd Drekkana) & 64th Navamsha Reference Bar */}
+              <div className="pt-1.5 flex flex-wrap items-center gap-2 text-[11px]">
+                <span
+                  title={khara64.kharaDrekkanaFromLagna.detail}
+                  onMouseEnter={() => onHoverPlanet(khara64.kharaDrekkanaFromLagna.lord)}
+                  onMouseLeave={() => onHoverPlanet(null)}
+                  className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#0B0E14] border border-[#242E3F] text-[#C8CFD9]"
+                >
+                  <span className="text-[#8E98A8]">22nd Drekkana (Lagna):</span>
+                  <strong className="font-mono text-[#F2D184]">
+                    {khara64.kharaDrekkanaFromLagna.targetSignName}
+                  </strong>
+                  <span className="text-[#9DA6B5]">
+                    ({khara64.kharaDrekkanaFromLagna.lord})
+                  </span>
+                </span>
+                <span
+                  title={khara64.kharaDrekkanaFromMoon.detail}
+                  onMouseEnter={() => onHoverPlanet(khara64.kharaDrekkanaFromMoon.lord)}
+                  onMouseLeave={() => onHoverPlanet(null)}
+                  className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#0B0E14] border border-[#242E3F] text-[#C8CFD9]"
+                >
+                  <span className="text-[#8E98A8]">22nd D3 (Moon):</span>
+                  <strong className="font-mono text-[#EAE4D7]">
+                    {khara64.kharaDrekkanaFromMoon.targetSignName}
+                  </strong>
+                  <span className="text-[#9DA6B5]">
+                    ({khara64.kharaDrekkanaFromMoon.lord})
+                  </span>
+                </span>
+                <span
+                  title={khara64.navamsha64FromMoon.detail}
+                  onMouseEnter={() => onHoverPlanet(khara64.navamsha64FromMoon.lord)}
+                  onMouseLeave={() => onHoverPlanet(null)}
+                  className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#0B0E14] border border-amber-500/30 text-[#C8CFD9]"
+                >
+                  <span className="text-[#8E98A8]">64th D9 (Moon):</span>
+                  <strong className="font-mono text-amber-300">
+                    {khara64.navamsha64FromMoon.targetSignName}
+                  </strong>
+                  <span className="text-[#9DA6B5]">
+                    ({khara64.navamsha64FromMoon.lord})
+                  </span>
+                </span>
+                <span
+                  title={khara64.navamsha64FromLagna.detail}
+                  onMouseEnter={() => onHoverPlanet(khara64.navamsha64FromLagna.lord)}
+                  onMouseLeave={() => onHoverPlanet(null)}
+                  className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#0B0E14] border border-[#242E3F] text-[#C8CFD9]"
+                >
+                  <span className="text-[#8E98A8]">64th D9 (Lagna):</span>
+                  <strong className="font-mono text-[#EAE4D7]">
+                    {khara64.navamsha64FromLagna.targetSignName}
+                  </strong>
+                  <span className="text-[#9DA6B5]">
+                    ({khara64.navamsha64FromLagna.lord})
+                  </span>
+                </span>
+              </div>
             </div>
 
             {/* Lomasha / Tara-Shift Selector (1..9 + Quick Presets) */}
@@ -606,12 +647,12 @@ export const DashasEventsPanel: React.FC<DashasEventsPanelProps> = ({
               <thead>
                 <tr className="bg-[#0E131B] border-b border-[#1E2635] text-[11px] text-[#8E98A8]">
                   <th className="sticky left-0 z-10 bg-[#0E131B] py-2.5 px-3 font-medium whitespace-nowrap">
-                    Period Hierarchy (MD → AD → PD → SD)
+                    Period Hierarchy (MD → AD → PD → SD → PrD)
                   </th>
                   <th className="py-2.5 px-3 font-medium whitespace-nowrap">Start Date</th>
                   <th className="py-2.5 px-3 font-medium whitespace-nowrap">End Date</th>
                   <th className="py-2.5 px-3 font-medium text-right whitespace-nowrap">Duration</th>
-                  <th className="py-2.5 px-3 font-medium text-right whitespace-nowrap">Status</th>
+                  <th className="py-2.5 px-3 font-medium text-right whitespace-nowrap">Status &amp; DAC</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#1A2230]">
@@ -663,15 +704,35 @@ export const DashasEventsPanel: React.FC<DashasEventsPanelProps> = ({
                             : `${md.fullYears}y`}
                         </td>
                         <td className="py-2.5 px-3 text-right whitespace-nowrap">
-                          {isMdActive ? (
-                            <span className="text-[11px] font-semibold text-[#F2D184]">
-                              Active on Event Date
-                            </span>
-                          ) : (
-                            <span className="text-[11px] text-[#6B778B]">
-                              {isMdExpanded ? 'Expanded' : 'Click for AD'}
-                            </span>
-                          )}
+                          <span className="inline-flex items-center justify-end gap-2">
+                            {isMdActive ? (
+                              <span className="text-[11px] font-semibold text-[#F2D184]">
+                                Active MD
+                              </span>
+                            ) : (
+                              <span className="text-[11px] text-[#6B778B]">
+                                {isMdExpanded ? 'Expanded' : 'AD'}
+                              </span>
+                            )}
+                            <button
+                              type="button"
+                              title={`Cast Dashaa Aarambha Chakra for ${md.lord} MD onset`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setDacSelection({
+                                  dashaChain: `${md.abbr} (${md.lord})`,
+                                  levelCode: 'MD',
+                                  levelLabel: 'Mahadasha Onset',
+                                  onsetJDUT: md.startJD,
+                                  endDate: md.endDate,
+                                  isBirthClipped: md.isBirthMD,
+                                });
+                              }}
+                              className="px-1.5 py-0.5 rounded border border-[#D4A853]/40 bg-[#D4A853]/10 text-[10px] font-mono font-semibold text-[#F2D184] hover:bg-[#D4A853]/25 hover:border-[#D4A853]/70 transition-colors whitespace-nowrap"
+                            >
+                              DAC
+                            </button>
+                          </span>
                         </td>
                       </tr>
 
@@ -690,6 +751,7 @@ export const DashasEventsPanel: React.FC<DashasEventsPanelProps> = ({
                                   onClick={() => {
                                     setVimAdKey(isAdExpanded ? null : adKey);
                                     setVimPdKey(null);
+                                    setVimSdKey(null);
                                   }}
                                   className={`cursor-pointer transition-colors ${
                                     isAdActive
@@ -725,15 +787,35 @@ export const DashasEventsPanel: React.FC<DashasEventsPanelProps> = ({
                                       : formatDurationYMD(ad.durationYears)}
                                   </td>
                                   <td className="py-2 px-3 text-right whitespace-nowrap">
-                                    {isAdActive ? (
-                                      <span className="text-[10.5px] font-medium text-[#F2D184]">
-                                        Active AD
-                                      </span>
-                                    ) : (
-                                      <span className="text-[10.5px] text-[#6B778B]">
-                                        {isAdExpanded ? 'Hide PD' : 'Click for PD'}
-                                      </span>
-                                    )}
+                                    <span className="inline-flex items-center justify-end gap-2">
+                                      {isAdActive ? (
+                                        <span className="text-[10.5px] font-medium text-[#F2D184]">
+                                          Active AD
+                                        </span>
+                                      ) : (
+                                        <span className="text-[10.5px] text-[#6B778B]">
+                                          {isAdExpanded ? 'Hide PD' : 'PD'}
+                                        </span>
+                                      )}
+                                      <button
+                                        type="button"
+                                        title={`Cast Dashaa Aarambha Chakra for ${md.abbr} → ${ad.abbr} AD onset`}
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          setDacSelection({
+                                            dashaChain: `${md.abbr} → ${ad.abbr}`,
+                                            levelCode: 'AD',
+                                            levelLabel: 'Antardasha Onset',
+                                            onsetJDUT: ad.displayStartJD,
+                                            endDate: ad.endDate,
+                                            isBirthClipped: ad.spansBirth,
+                                          });
+                                        }}
+                                        className="px-1.5 py-0.5 rounded border border-[#D4A853]/35 bg-[#D4A853]/10 text-[10px] font-mono font-semibold text-[#F2D184] hover:bg-[#D4A853]/25 hover:border-[#D4A853]/65 transition-colors whitespace-nowrap"
+                                      >
+                                        DAC
+                                      </button>
+                                    </span>
                                   </td>
                                 </tr>
 
@@ -758,9 +840,10 @@ export const DashasEventsPanel: React.FC<DashasEventsPanelProps> = ({
                                       return (
                                         <React.Fragment key={`vim-pd-${pdKey}`}>
                                           <tr
-                                            onClick={() =>
-                                              setVimPdKey(isPdExpanded ? null : pdKey)
-                                            }
+                                            onClick={() => {
+                                              setVimPdKey(isPdExpanded ? null : pdKey);
+                                              setVimSdKey(null);
+                                            }}
                                             className={`cursor-pointer transition-colors ${
                                               isPdActive
                                                 ? 'bg-[#D4A853]/12 hover:bg-[#D4A853]/16'
@@ -793,63 +876,172 @@ export const DashasEventsPanel: React.FC<DashasEventsPanelProps> = ({
                                               {formatSubDaysDuration(pd.durationDays)}
                                             </td>
                                             <td className="py-1.5 px-3 text-right whitespace-nowrap">
-                                              {isPdActive ? (
-                                                <span className="text-[10.5px] font-medium text-[#F2D184]">
-                                                  Active PD
-                                                </span>
-                                              ) : (
-                                                <span className="text-[10.5px] text-[#5C667A]">
-                                                  {isPdExpanded ? 'Hide SD' : 'Sookshma'}
-                                                </span>
-                                              )}
+                                              <span className="inline-flex items-center justify-end gap-2">
+                                                {isPdActive ? (
+                                                  <span className="text-[10.5px] font-medium text-[#F2D184]">
+                                                    Active PD
+                                                  </span>
+                                                ) : (
+                                                  <span className="text-[10.5px] text-[#5C667A]">
+                                                    {isPdExpanded ? 'Hide SD' : 'SD'}
+                                                  </span>
+                                                )}
+                                                <button
+                                                  type="button"
+                                                  title={`Cast Dashaa Aarambha Chakra for ${md.abbr} → ${ad.abbr} → ${pd.abbr} PD onset`}
+                                                  onClick={(e) => {
+                                                    e.stopPropagation();
+                                                    setDacSelection({
+                                                      dashaChain: `${md.abbr} → ${ad.abbr} → ${pd.abbr}`,
+                                                      levelCode: 'PD',
+                                                      levelLabel: 'Pratyantardasha Onset',
+                                                      onsetJDUT: pd.displayStartJD,
+                                                      endDate: pd.endDate,
+                                                      isBirthClipped: pd.spansBirth,
+                                                    });
+                                                  }}
+                                                  className="px-1.5 py-0.5 rounded border border-[#D4A853]/30 bg-[#D4A853]/8 text-[10px] font-mono font-semibold text-[#F2D184] hover:bg-[#D4A853]/22 hover:border-[#D4A853]/60 transition-colors whitespace-nowrap"
+                                                >
+                                                  DAC
+                                                </button>
+                                              </span>
                                             </td>
                                           </tr>
 
                                           {/* 4th Level: Sookshma Dasha (SD) */}
                                           {isPdExpanded &&
                                             sookshmas.map((sd) => {
+                                              const sdKey = `${pdKey}-${sd.lord}`;
+                                              const isSdExpanded = vimSdKey === sdKey;
                                               const isSdActive =
                                                 isPdActive &&
                                                 snapshot.vimshottari?.sd.lord === sd.lord;
+                                              const pranas = isSdExpanded
+                                                ? computeVimshottariPranas(
+                                                    sd,
+                                                    bundle.vimshottari.birthJDUT,
+                                                    bundle.vimshottari.utcOffsetHours,
+                                                    bundle.vimshottari.yearLengthDays
+                                                  ).filter((prd) => !prd.elapsedBeforeBirth)
+                                                : [];
+
                                               return (
-                                                <tr
-                                                  key={`vim-sd-${pdKey}-${sd.lord}`}
-                                                  className={
-                                                    isSdActive
-                                                      ? 'bg-emerald-500/12'
-                                                      : 'bg-[#080B11]'
-                                                  }
-                                                >
-                                                  <td
-                                                    className={`sticky left-0 z-10 py-1.5 pl-20 pr-3 whitespace-nowrap ${
+                                                <React.Fragment key={`vim-sd-${sdKey}`}>
+                                                  <tr
+                                                    onClick={() =>
+                                                      setVimSdKey(isSdExpanded ? null : sdKey)
+                                                    }
+                                                    className={`cursor-pointer transition-colors ${
                                                       isSdActive
-                                                        ? 'bg-[#0F1F1B] text-emerald-300 font-medium'
-                                                        : 'bg-[#080B11] text-[#9DA6B5]'
+                                                        ? 'bg-emerald-500/12 hover:bg-emerald-500/16'
+                                                        : 'bg-[#080B11] hover:bg-[#101622]'
                                                     }`}
                                                   >
-                                                    {md.abbr}–{ad.abbr}–{pd.abbr}–{sd.lord} SD
-                                                  </td>
-                                                  <td className="py-1.5 px-3 font-mono tabular-nums text-[#7D889B] whitespace-nowrap">
-                                                    {sd.startDate}
-                                                  </td>
-                                                  <td className="py-1.5 px-3 font-mono tabular-nums text-[#7D889B] whitespace-nowrap">
-                                                    {sd.endDate}
-                                                  </td>
-                                                  <td className="py-1.5 px-3 font-mono tabular-nums text-right text-[#6B778B] whitespace-nowrap">
-                                                    {formatSubDaysDuration(sd.durationDays)}
-                                                  </td>
-                                                  <td className="py-1.5 px-3 text-right whitespace-nowrap">
-                                                    {isSdActive ? (
-                                                      <span className="text-[10.5px] font-semibold text-emerald-300">
-                                                        Active SD
+                                                    <td
+                                                      className={`sticky left-0 z-10 py-1.5 pl-20 pr-3 whitespace-nowrap ${
+                                                        isSdActive
+                                                          ? 'bg-[#0F1F1B] text-emerald-300 font-medium'
+                                                          : 'bg-[#080B11] text-[#9DA6B5]'
+                                                      }`}
+                                                    >
+                                                      <span className="inline-flex items-center gap-1.5">
+                                                        {isSdExpanded ? (
+                                                          <ChevronDown className="w-3 h-3 text-[#D4A853]" />
+                                                        ) : (
+                                                          <ChevronRight className="w-3 h-3 text-[#4F5A6E]" />
+                                                        )}
+                                                        {md.abbr}–{ad.abbr}–{pd.abbr}–{sd.lord} SD
                                                       </span>
-                                                    ) : (
-                                                      <span className="text-[10.5px] text-[#4F5A6E]">
-                                                        Sookshma
+                                                    </td>
+                                                    <td className="py-1.5 px-3 font-mono tabular-nums text-[#7D889B] whitespace-nowrap">
+                                                      {sd.startDate}
+                                                    </td>
+                                                    <td className="py-1.5 px-3 font-mono tabular-nums text-[#7D889B] whitespace-nowrap">
+                                                      {sd.endDate}
+                                                    </td>
+                                                    <td className="py-1.5 px-3 font-mono tabular-nums text-right text-[#6B778B] whitespace-nowrap">
+                                                      {formatSubDaysDuration(sd.durationDays)}
+                                                    </td>
+                                                    <td className="py-1.5 px-3 text-right whitespace-nowrap">
+                                                      <span className="inline-flex items-center justify-end gap-2">
+                                                        {isSdActive ? (
+                                                          <span className="text-[10.5px] font-semibold text-emerald-300">
+                                                            Active SD
+                                                          </span>
+                                                        ) : (
+                                                          <span className="text-[10.5px] text-[#4F5A6E]">
+                                                            {isSdExpanded ? 'Hide PrD' : 'PrD'}
+                                                          </span>
+                                                        )}
+                                                        <button
+                                                          type="button"
+                                                          title={`Cast Dashaa Aarambha Chakra for ${md.abbr} → ${ad.abbr} → ${pd.abbr} → ${sd.abbr} SD onset`}
+                                                          onClick={(e) => {
+                                                            e.stopPropagation();
+                                                            setDacSelection({
+                                                              dashaChain: `${md.abbr} → ${ad.abbr} → ${pd.abbr} → ${sd.abbr}`,
+                                                              levelCode: 'SD',
+                                                              levelLabel: 'Sookshma Dasha Onset',
+                                                              onsetJDUT: sd.displayStartJD,
+                                                              endDate: sd.endDate,
+                                                              isBirthClipped: sd.spansBirth,
+                                                            });
+                                                          }}
+                                                          className="px-1.5 py-0.5 rounded border border-[#D4A853]/30 bg-[#D4A853]/8 text-[10px] font-mono font-semibold text-[#F2D184] hover:bg-[#D4A853]/22 hover:border-[#D4A853]/60 transition-colors whitespace-nowrap"
+                                                        >
+                                                          DAC
+                                                        </button>
                                                       </span>
-                                                    )}
-                                                  </td>
-                                                </tr>
+                                                    </td>
+                                                  </tr>
+
+                                                  {/* 5th Level: Prana Dasha (PrD) */}
+                                                  {isSdExpanded &&
+                                                    pranas.map((prd) => (
+                                                      <tr
+                                                        key={`vim-prd-${sdKey}-${prd.lord}`}
+                                                        className="bg-[#06090E] hover:bg-[#0D131D] transition-colors"
+                                                      >
+                                                        <td className="sticky left-0 z-10 py-1 pl-24 pr-3 whitespace-nowrap bg-[#06090E] text-[#8E98A8] text-[11px]">
+                                                          {md.abbr}–{ad.abbr}–{pd.abbr}–{sd.abbr}–{prd.lord} PrD
+                                                        </td>
+                                                        <td className="py-1 px-3 font-mono tabular-nums text-[11px] text-[#6B778B] whitespace-nowrap">
+                                                          {prd.startDate}
+                                                        </td>
+                                                        <td className="py-1 px-3 font-mono tabular-nums text-[11px] text-[#6B778B] whitespace-nowrap">
+                                                          {prd.endDate}
+                                                        </td>
+                                                        <td className="py-1 px-3 font-mono tabular-nums text-[11px] text-right text-[#5C667A] whitespace-nowrap">
+                                                          {formatSubDaysDuration(prd.durationDays)}
+                                                        </td>
+                                                        <td className="py-1 px-3 text-right whitespace-nowrap">
+                                                          <span className="inline-flex items-center justify-end gap-2">
+                                                            <span className="text-[10px] text-[#455063]">
+                                                              Prana
+                                                            </span>
+                                                            <button
+                                                              type="button"
+                                                              title={`Cast Dashaa Aarambha Chakra for ${md.abbr} → ${ad.abbr} → ${pd.abbr} → ${sd.abbr} → ${prd.abbr} PrD onset`}
+                                                              onClick={(e) => {
+                                                                e.stopPropagation();
+                                                                setDacSelection({
+                                                                  dashaChain: `${md.abbr} → ${ad.abbr} → ${pd.abbr} → ${sd.abbr} → ${prd.abbr}`,
+                                                                  levelCode: 'PrD',
+                                                                  levelLabel: 'Prana Dasha Onset',
+                                                                  onsetJDUT: prd.displayStartJD,
+                                                                  endDate: prd.endDate,
+                                                                  isBirthClipped: prd.spansBirth,
+                                                                });
+                                                              }}
+                                                              className="px-1.5 py-0.5 rounded border border-[#D4A853]/25 bg-[#D4A853]/8 text-[10px] font-mono font-semibold text-[#F2D184] hover:bg-[#D4A853]/22 hover:border-[#D4A853]/60 transition-colors whitespace-nowrap"
+                                                            >
+                                                              DAC
+                                                            </button>
+                                                          </span>
+                                                        </td>
+                                                      </tr>
+                                                    ))}
+                                                </React.Fragment>
                                               );
                                             })}
                                         </React.Fragment>
@@ -945,7 +1137,7 @@ export const DashasEventsPanel: React.FC<DashasEventsPanelProps> = ({
                 </span>
               </div>
               <div className="text-[10.5px] font-mono tabular-nums text-[#7D889B] mt-0.5">
-                {yearCfg.shortLabel} · Balance: {formatDurationYMD(bundle.kalachakra.birthBalanceTotalYears)}
+                True Tithi · Balance: {formatDurationYMD(bundle.kalachakra.birthBalanceTotalYears)}
               </div>
             </div>
             <div className="bg-[#0D121A] border border-[#1E2635] rounded-md p-3">
@@ -1623,7 +1815,7 @@ export const DashasEventsPanel: React.FC<DashasEventsPanelProps> = ({
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-[#1D2533] pb-4">
               <div className="space-y-1">
                 <h3 className="font-serif text-lg font-semibold text-[#F5EFE3]">
-                  Jaimini Chara Dasha ({charaScheme === 'vinayjha' ? 'Vinay Jha · modCharaJha' : 'K.N. Rao Method'})
+                  Jaimini Chara Dasha (Vinay Jha · modCharaJha)
                 </h3>
                 <div className="flex flex-wrap items-center gap-2 text-xs text-[#9DA6B5]">
                   <span>
@@ -1634,7 +1826,7 @@ export const DashasEventsPanel: React.FC<DashasEventsPanelProps> = ({
                   </span>
                   <span aria-hidden="true">·</span>
                   <span>
-                    9th {charaScheme === 'vinayjha' ? 'Cusp' : 'Sign'}:{' '}
+                    9th Cusp:{' '}
                     <strong className="text-[#F2D184] font-medium">
                       {bundle.chara.ninthSignName}
                     </strong>
@@ -1656,38 +1848,13 @@ export const DashasEventsPanel: React.FC<DashasEventsPanelProps> = ({
                 </div>
               </div>
               <div className="flex flex-col items-start lg:items-end gap-1.5">
-                <div
-                  role="group"
-                  aria-label="Chara Dasha Scheme"
-                  className="inline-flex items-center bg-[#0B0E14] border border-[#222B3A] rounded-md p-1 gap-1"
-                >
-                  <button
-                    type="button"
-                    onClick={() => setCharaScheme('vinayjha')}
-                    className={`px-2.5 py-1 rounded text-xs font-medium transition-colors whitespace-nowrap ${
-                      charaScheme === 'vinayjha'
-                        ? 'bg-[#D4A853] text-[#0B0E14] font-semibold'
-                        : 'text-[#9DA6B5] hover:text-[#F2ECE0] hover:bg-[#171E2B]'
-                    }`}
-                  >
-                    Vinay Jha (modCharaJha)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setCharaScheme('knrao')}
-                    className={`px-2.5 py-1 rounded text-xs font-medium transition-colors whitespace-nowrap ${
-                      charaScheme === 'knrao'
-                        ? 'bg-[#D4A853] text-[#0B0E14] font-semibold'
-                        : 'text-[#9DA6B5] hover:text-[#F2ECE0] hover:bg-[#171E2B]'
-                    }`}
-                  >
-                    K.N. Rao
-                  </button>
+                <div className="inline-flex items-center gap-2 bg-[#0B0E14] border border-[#222B3A] rounded-md px-3 py-1.5 text-xs font-mono text-[#F2D184]">
+                  <span>Locked · modCharaJha</span>
+                  <span className="text-[#4F5A6E]" aria-hidden="true">·</span>
+                  <span className="text-[#9DA6B5]">Surya Solar (365.2588d)</span>
                 </div>
                 <div className="text-[11px] text-[#7D889B]">
-                  {charaScheme === 'vinayjha'
-                    ? '144y 2-cycle (Y & 12−Y) · Narayana 5-step AD · ±1 only on Sco/Aqu'
-                    : '12 equal Antardashas per sign · K.N. Rao dual-lord & ±1 rules'}
+                  144y 2-cycle (Y &amp; 12−Y) · Narayana 5-step AD · ±1 only on Sco/Aqu
                 </div>
               </div>
             </div>
@@ -1838,6 +2005,13 @@ export const DashasEventsPanel: React.FC<DashasEventsPanelProps> = ({
           </section>
         </div>
       )}
+
+      {/* Dashaa Aarambha Chakra (DAC) Modal — casts exact onset chart without mutating natal chart */}
+      <DashaAarambhaModal
+        selection={dacSelection}
+        natalChart={chart}
+        onClose={() => setDacSelection(null)}
+      />
     </div>
   );
 };

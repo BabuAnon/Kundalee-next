@@ -555,7 +555,7 @@ export function computeA54ShodhanaAshtakavarga(
   for (const p of chart.planets) {
     if ((ASHTAKAVARGA_PLANETS as ReadonlyArray<string>).includes(p.id)) {
       const cid = p.id as ClassicalPlanetId;
-      planetSign[cid] = p.signIndex;
+      planetSign[cid] = ashtakavarga.planetSigns?.[cid] ?? p.signIndex;
     }
   }
 
@@ -656,12 +656,12 @@ export type DeeptadiAvastha =
   | 'Deepta'
   | 'Swastha'
   | 'Pramudita'
-  | 'Shanta'
-  | 'Dina'
-  | 'Dukha'
+  | 'Shaanta'
+  | 'Deena'
+  | 'Duhkhita'
   | 'Vikala'
   | 'Khala'
-  | 'Kopita';
+  | 'Kopee';
 
 export interface PlanetAvasthaRow {
   planetId: PlanetId;
@@ -675,7 +675,10 @@ export interface PlanetAvasthaRow {
   baladiStrengthNote: string;
   jagradadi: JagradadiAvastha;
   jagradadiNote: string;
+  /** Primary Deeptadi state (first active state) */
   deeptadi: DeeptadiAvastha;
+  /** All independently applicable Deeptadi tags (Devachandra Jha, Sudha 46.3–6 / A31_Avasthaadi) */
+  deeptadiStates: DeeptadiAvastha[];
   deeptadiNote: string;
 }
 
@@ -709,23 +712,45 @@ const JAGRADADI_NOTES: Record<JagradadiAvastha, string> = {
 };
 
 const DEEPTADI_NOTES: Record<DeeptadiAvastha, string> = {
-  Deepta: 'Blazing (Exalted)',
-  Swastha: 'Content (Own / Moolatrikona)',
-  Pramudita: 'Delighted (Great Friend)',
-  Shanta: 'Peaceful (Friend)',
-  Dina: 'Humble (Neutral)',
-  Dukha: 'Distressed (Enemy)',
-  Vikala: 'Afflicted (Malefic Conjunction)',
-  Khala: 'Debilitated / Great Enemy',
-  Kopita: 'Angry / Combust (Asta)',
+  Deepta: 'Exaltation sign',
+  Swastha: 'Own / Moolatrikona sign',
+  Pramudita: 'Great Friend sign',
+  Shaanta: 'Friend sign',
+  Deena: 'Neutral sign',
+  Duhkhita: 'Enemy sign / Malefic-Enemy Drishti',
+  Vikala: 'Malefic Bhava conjunction',
+  Khala: 'Malefic sign (Khala-griha)',
+  Kopee: 'Combust (Asta)',
 };
+
+const CLASSICAL_GRAHA_SET = new Set<PlanetId>([
+  'Sun',
+  'Moon',
+  'Mars',
+  'Mercury',
+  'Jupiter',
+  'Venus',
+  'Saturn',
+]);
+
+const NATURAL_MALEFIC_RASHI_LORDS = new Set<PlanetId>(['Sun', 'Mars', 'Saturn']);
 
 export function computePlanetaryAvasthas(
   chart: ChartCalculationResult,
   uchchadiMap?: Record<PlanetId, UchchadiInfo>
 ): PlanetAvasthaRow[] {
   const uchchadi = uchchadiMap ?? computeUchchadiMap(chart.planets);
-  const maleficSet = new Set<PlanetId>(['Sun', 'Mars', 'Saturn', 'Rahu', 'Ketu']);
+  const benefics = getBeneficClassification(chart);
+  const signMap = {} as Record<PlanetId, number>;
+  for (const pl of chart.planets) {
+    signMap[pl.id] = pl.signIndex;
+  }
+
+  const compoundScore = (from: PlanetId, to: PlanetId): number =>
+    from === to
+      ? 0
+      : getNaisargikaScore(from, to) +
+        getTatkalikaScore(signMap[from], signMap[to]);
 
   return chart.planets.map((p) => {
     const u = uchchadi[p.id];
@@ -743,35 +768,64 @@ export function computePlanetaryAvasthas(
       jagradadi = 'Sushupta';
     }
 
-    // Check conjunction with natural malefics in same sign (excluding self)
-    const conjunctMalefic = chart.planets.some(
+    // Independent Multi-Tag Deeptadi Evaluation (Devachandra Jha, Sudha 46.3–6 / A31_Avasthaadi)
+    const deeptadiStates: DeeptadiAvastha[] = [];
+    const signLord = RASHI_LORDS[p.signIndex];
+
+    // 1–6. Dignity-based states (note Moon in Taurus Moolatrikona is in its Exaltation sign -> Deepta)
+    const isMoonInExaltSign = p.id === 'Moon' && p.signIndex === 1;
+    if (u.baseCode === 9 || isMoonInExaltSign) {
+      deeptadiStates.push('Deepta');
+    } else if (u.baseCode === 7 || (u.baseCode === 8 && signLord === p.id)) {
+      deeptadiStates.push('Swastha');
+    } else if (u.baseCode === 6) {
+      deeptadiStates.push('Pramudita');
+    } else if (u.baseCode === 5) {
+      deeptadiStates.push('Shaanta');
+    } else if (u.baseCode === 4) {
+      deeptadiStates.push('Deena');
+    }
+
+    // Duhkhita: in enemy/great-enemy/debilitated sign OR aspected by a classical malefic enemy (aspector -> target < 0)
+    const aspectedByMaleficEnemy = chart.planets.some(
       (other) =>
         other.id !== p.id &&
-        other.signIndex === p.signIndex &&
-        maleficSet.has(other.id)
+        CLASSICAL_GRAHA_SET.has(other.id) &&
+        !benefics.has(other.id) &&
+        compoundScore(other.id, p.id) < 0 &&
+        computeSphutaDrishtiVirupas(other.id, other.longitude, p.longitude) > 0
     );
-
-    // Deeptadi (9 states based on combustion, dignity & malefic association)
-    let deeptadi: DeeptadiAvastha;
-    if (u.isCombust) {
-      deeptadi = 'Kopita';
-    } else if (u.baseCode === 9) {
-      deeptadi = 'Deepta';
-    } else if (u.baseCode === 8 || u.baseCode === 7) {
-      deeptadi = 'Swastha';
-    } else if (u.baseCode <= 2) {
-      deeptadi = 'Khala';
-    } else if (conjunctMalefic && !maleficSet.has(p.id)) {
-      deeptadi = 'Vikala';
-    } else if (u.baseCode === 6) {
-      deeptadi = 'Pramudita';
-    } else if (u.baseCode === 5) {
-      deeptadi = 'Shanta';
-    } else if (u.baseCode === 4) {
-      deeptadi = 'Dina';
-    } else {
-      deeptadi = conjunctMalefic ? 'Vikala' : 'Dukha';
+    if (u.baseCode <= 3 || aspectedByMaleficEnemy) {
+      deeptadiStates.push('Duhkhita');
     }
+
+    // Vikala: conjunct a malefic (dynamic beneficence including afflicted Mercury) in the same Sripati Bhava
+    const conjunctMaleficInBhava = chart.planets.some(
+      (other) =>
+        other.id !== p.id &&
+        other.bhavaHouse === p.bhavaHouse &&
+        !benefics.has(other.id)
+    );
+    if (conjunctMaleficInBhava) {
+      deeptadiStates.push('Vikala');
+    }
+
+    // Khala: placed in a natural malefic's Rashi (Sun/Mars/Saturn = Khala-griha) or debilitated
+    if (NATURAL_MALEFIC_RASHI_LORDS.has(signLord) || u.baseCode === 1) {
+      deeptadiStates.push('Khala');
+    }
+
+    // Kopee: combust (Asta)
+    if (u.isCombust) {
+      deeptadiStates.push('Kopee');
+    }
+
+    if (deeptadiStates.length === 0) {
+      deeptadiStates.push('Deena');
+    }
+
+    const deeptadi = deeptadiStates[0];
+    const deeptadiNote = deeptadiStates.map((s) => DEEPTADI_NOTES[s]).join(' · ');
 
     return {
       planetId: p.id,
@@ -786,7 +840,8 @@ export function computePlanetaryAvasthas(
       jagradadi,
       jagradadiNote: JAGRADADI_NOTES[jagradadi],
       deeptadi,
-      deeptadiNote: DEEPTADI_NOTES[deeptadi],
+      deeptadiStates,
+      deeptadiNote,
     };
   });
 }
@@ -863,14 +918,15 @@ export function computeLajjitadiAvasthas(
     const aspectedByEnemy = aspectors.some(
       (o) => compoundScore(p.id, o.id) < 0
     );
+    // Phalit.exe modAvasthaLajjitadi parity for Kshobhita: strictly aspector -> target compound enemy/great enemy
+    const aspectedByEnemyFromAspector = aspectors.some(
+      (o) => compoundScore(o.id, p.id) < 0
+    );
     const aspectedByFriend = aspectors.some(
       (o) => compoundScore(p.id, o.id) > 0
     );
     const aspectedByNaturalBenefic = aspectors.some((o) =>
       benefics.has(o.id)
-    );
-    const aspectedByNaturalMalefic = aspectors.some(
-      (o) => !benefics.has(o.id)
     );
     const conjunctOrAspectedByJupiter =
       coOccupants.some((o) => o.id === 'Jupiter') ||
@@ -928,8 +984,8 @@ export function computeLajjitadiAvasthas(
       entries.push({ state: 'Mudita', label: 'Mudita' });
     }
 
-    // 6. Kshobhita: conjunct Sun + aspected by natural malefic + aspected by enemy
-    if (conjunctSun && aspectedByNaturalMalefic && aspectedByEnemy) {
+    // 6. Kshobhita: conjunct Sun + aspected (>0 V Sphuta Drishti) by a planet whose aspector->target score is Enemy/Great Enemy (<0)
+    if (conjunctSun && aspectedByEnemyFromAspector) {
       entries.push({ state: 'Kshobhita', label: 'Kshobhita' });
     }
 
@@ -1134,8 +1190,15 @@ function getBeneficClassification(chart: ChartCalculationResult): Set<PlanetId> 
   const sat = chart.planets[6];
 
   const isWaxingMoon = normalize360(moon.longitude - sun.longitude) < 180;
-  const mercWithMalefic =
+  const sunMercDiff = Math.abs(
+    ((merc.longitude - sun.longitude + 540) % 360) - 180
+  );
+  const isMercCombust = sunMercDiff <= (merc.isRetrograde ? 12 : 14);
+  const isMercWithSun =
     sun.signIndex === merc.signIndex ||
+    sun.bhavaHouse === merc.bhavaHouse ||
+    isMercCombust;
+  const mercWithOtherMalefic =
     mars.signIndex === merc.signIndex ||
     sat.signIndex === merc.signIndex ||
     (!isWaxingMoon && moon.signIndex === merc.signIndex);
@@ -1143,7 +1206,9 @@ function getBeneficClassification(chart: ChartCalculationResult): Set<PlanetId> 
     jup.signIndex === merc.signIndex ||
     ven.signIndex === merc.signIndex ||
     (isWaxingMoon && moon.signIndex === merc.signIndex);
-  const isMercBenefic = !mercWithMalefic || mercWithBenefic;
+  const isMercBenefic = isMercWithSun
+    ? false
+    : !mercWithOtherMalefic || mercWithBenefic;
 
   const benefics = new Set<PlanetId>(['Jupiter', 'Venus']);
   if (isWaxingMoon) benefics.add('Moon');

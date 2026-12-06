@@ -8,6 +8,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { AshtakavargaResult } from '../engine/ashtakavarga';
+import { computeDetailedArudhaPositions } from '../engine/natalReferenceEngine';
 import {
   ChartCalculationResult,
   PLANET_META,
@@ -20,12 +21,14 @@ import {
   MoorthiType,
   SbcSourceMode,
   SbcVargaOption,
+  SudarshanaBasis,
   SudarshanaSector,
   computeSarvatobhadraChakra,
   computeSudarshanaChakra,
   computeTransitChart,
   computeUchchadiGochar,
 } from '../engine/transitEngine';
+import { SHODASHAVARGA_DIVISIONS, getVargaMeta } from '../engine/vargaEngine';
 
 interface GocharSbcSudarshanaPanelProps {
   natalChart: ChartCalculationResult;
@@ -183,7 +186,11 @@ export const GocharSbcSudarshanaPanel: React.FC<GocharSbcSudarshanaPanelProps> =
   const [selectedSbcPlanet, setSelectedSbcPlanet] = useState<PlanetId | null>(null);
   const [hoveredSbcCellKey, setHoveredSbcCellKey] = useState<string | null>(null);
 
-  // Sudarshana Chakra highlight filter
+  // Sudarshana Chakra basis (D1..D60, Arudha Lagna AL, Karakamsha KL) & highlight filter
+  const [sudarshanaBasis, setSudarshanaBasis] = useState<SudarshanaBasis>({
+    kind: 'varga',
+    division: 1,
+  });
   const [sudarshanaFocus, setSudarshanaFocus] =
     useState<SudarshanaHighlightMode>('all');
   const [hoveredSudarshanaHouse, setHoveredSudarshanaHouse] = useState<number | null>(
@@ -220,8 +227,13 @@ export const GocharSbcSudarshanaPanel: React.FC<GocharSbcSudarshanaPanelProps> =
   );
 
   const sudarshana = useMemo(
-    () => computeSudarshanaChakra(natalChart, transitChart),
-    [natalChart, transitChart]
+    () => computeSudarshanaChakra(natalChart, transitChart, sudarshanaBasis),
+    [natalChart, transitChart, sudarshanaBasis]
+  );
+
+  const detailedArudhas = useMemo(
+    () => computeDetailedArudhaPositions(natalChart),
+    [natalChart]
   );
 
   const handleSetNow = () => {
@@ -1260,10 +1272,10 @@ export const GocharSbcSudarshanaPanel: React.FC<GocharSbcSudarshanaPanelProps> =
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h3 className="font-serif text-base sm:text-lg font-semibold text-[#F5EFE3]">
-                    3-Ring Sudarshana Chakra (A21)
+                    3-Ring Sudarshana Chakra (A21) — {sudarshana.basisLabel}
                   </h3>
                   <p className="text-xs text-[#9DA6B5]">
-                    Inner: Lagna · Middle: Chandra (Moon) · Outer: Surya (Sun)
+                    Inner: {sudarshana.innerRingLabel} · Middle: Chandra (Moon) · Outer: Surya (Sun)
                   </p>
                 </div>
 
@@ -1291,6 +1303,87 @@ export const GocharSbcSudarshanaPanel: React.FC<GocharSbcSudarshanaPanelProps> =
                     </button>
                   ))}
                 </div>
+              </div>
+
+              {/* Divisional & Special Chart Basis Selector (D1–D60 + Arudha AL + Karakamsha KL) */}
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#1D2533]">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(
+                    [
+                      { label: 'D1', basis: { kind: 'varga', division: 1 } as SudarshanaBasis },
+                      { label: 'D9', basis: { kind: 'varga', division: 9 } as SudarshanaBasis },
+                      { label: 'D10', basis: { kind: 'varga', division: 10 } as SudarshanaBasis },
+                      { label: 'D60', basis: { kind: 'varga', division: 60 } as SudarshanaBasis },
+                      { label: 'Arudha (AL)', basis: { kind: 'arudha' } as SudarshanaBasis },
+                      { label: 'Karakamsha (KL)', basis: { kind: 'karakamsha' } as SudarshanaBasis },
+                    ] as const
+                  ).map((btn) => {
+                    const active =
+                      btn.basis.kind === sudarshanaBasis.kind &&
+                      (btn.basis.kind !== 'varga' ||
+                        (sudarshanaBasis.kind === 'varga' &&
+                          btn.basis.division === sudarshanaBasis.division));
+                    return (
+                      <button
+                        key={btn.label}
+                        type="button"
+                        onClick={() => setSudarshanaBasis(btn.basis)}
+                        className={`px-2.5 py-1 rounded border text-[11px] font-medium whitespace-nowrap transition-colors ${
+                          active
+                            ? 'bg-[#D4A853]/20 border-[#D4A853]/55 text-[#F2D184]'
+                            : 'bg-[#0D1119] border-[#263042] text-[#9DA6B5] hover:text-[#F5EFE3] hover:border-[#36445C]'
+                        }`}
+                      >
+                        {btn.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <select
+                  aria-label="Select Divisional Chart D1 to D60 for Sudarshana Chakra"
+                  value={
+                    sudarshanaBasis.kind === 'varga'
+                      ? String(sudarshanaBasis.division)
+                      : sudarshanaBasis.kind
+                  }
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    if (v === 'arudha') {
+                      setSudarshanaBasis({ kind: 'arudha' });
+                    } else if (v === 'karakamsha') {
+                      setSudarshanaBasis({ kind: 'karakamsha' });
+                    } else {
+                      setSudarshanaBasis({ kind: 'varga', division: Number(v) });
+                    }
+                  }}
+                  className="bg-[#0D1119] border border-[#283244] rounded-md px-2.5 py-1 text-xs font-mono text-[#EAE4D7] focus:outline-none focus:border-[#D4A853]"
+                >
+                  <optgroup label="16 Shodashavargas (Ancient)">
+                    {SHODASHAVARGA_DIVISIONS.map((d) => {
+                      const m = getVargaMeta(d);
+                      return (
+                        <option key={`sd-sh-${d}`} value={String(d)}>
+                          {m.code} · {m.name}
+                        </option>
+                      );
+                    })}
+                  </optgroup>
+                  <optgroup label="Special Bases">
+                    <option value="arudha">AL · Arudha Lagna</option>
+                    <option value="karakamsha">KL · Karakamsha (D9 AK)</option>
+                  </optgroup>
+                  <optgroup label="All Divisions (D1–D60)">
+                    {Array.from({ length: 60 }, (_, idx) => idx + 1).map((d) => {
+                      const m = getVargaMeta(d);
+                      return (
+                        <option key={`sd-all-${d}`} value={String(d)}>
+                          {m.code} · {m.name}
+                        </option>
+                      );
+                    })}
+                  </optgroup>
+                </select>
               </div>
 
               <div className="w-full max-w-[540px] mx-auto">
@@ -1508,14 +1601,14 @@ export const GocharSbcSudarshanaPanel: React.FC<GocharSbcSudarshanaPanelProps> =
                   />
                   <text
                     x={320}
-                    y={298}
+                    y={296}
                     textAnchor="middle"
                     fill="#D4A853"
-                    fontSize={11}
+                    fontSize={10.5}
                     fontWeight={700}
-                    letterSpacing={1.4}
+                    letterSpacing={1.2}
                   >
-                    SUDARSHANA
+                    SUDARSHANA · {sudarshana.basisCode}
                   </text>
                   <text
                     x={320}
@@ -1525,7 +1618,7 @@ export const GocharSbcSudarshanaPanel: React.FC<GocharSbcSudarshanaPanelProps> =
                     fontSize={10}
                     fontFamily="monospace"
                   >
-                    In: Lag · Mid: Mo · Out: Su
+                    In: {sudarshana.innerRingShort} · Mid: Mo · Out: Su
                   </text>
                   <text
                     x={320}
@@ -1635,7 +1728,7 @@ export const GocharSbcSudarshanaPanel: React.FC<GocharSbcSudarshanaPanelProps> =
                       <div className="pt-1.5 border-t border-[#1A2230] grid grid-cols-3 gap-2 text-xs">
                         <div>
                           <div className="text-[10px] uppercase text-[#7D889B]">
-                            Lagna Ring
+                            {sudarshana.innerRingLabel}
                           </div>
                           <div className="text-[#EAE4D7] font-medium">
                             {item.prog.lagnaSignName}
@@ -1665,9 +1758,14 @@ export const GocharSbcSudarshanaPanel: React.FC<GocharSbcSudarshanaPanelProps> =
 
               {/* 12-House 3-Ring Alignment Reference Table */}
               <section className="bg-[#11161F] border border-[#222B3A] rounded-lg p-4 space-y-3">
-                <h3 className="font-serif text-sm font-semibold text-[#F5EFE3]">
-                  3-Ring House Alignment (H1–H12)
-                </h3>
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="font-serif text-sm font-semibold text-[#F5EFE3]">
+                    3-Ring House Alignment (H1–H12)
+                  </h3>
+                  <span className="font-mono text-[11px] text-[#D4A853]">
+                    {sudarshana.basisCode}
+                  </span>
+                </div>
                 <div className="overflow-x-auto overscroll-x-contain rounded-md border border-[#1E2736]">
                   <table className="w-full text-left border-collapse text-xs">
                     <thead>
@@ -1675,7 +1773,7 @@ export const GocharSbcSudarshanaPanel: React.FC<GocharSbcSudarshanaPanelProps> =
                         <th className="sticky left-0 z-10 bg-[#0D1119] py-2 pl-2.5 pr-2 font-medium">
                           House
                         </th>
-                        <th className="py-2 px-2 font-medium">Lagna Ring</th>
+                        <th className="py-2 px-2 font-medium">{sudarshana.innerRingLabel}</th>
                         <th className="py-2 px-2 font-medium">Moon Ring</th>
                         <th className="py-2 pl-2 pr-2.5 font-medium">Sun Ring</th>
                       </tr>
@@ -1752,6 +1850,102 @@ export const GocharSbcSudarshanaPanel: React.FC<GocharSbcSudarshanaPanelProps> =
               </section>
             </div>
           </div>
+
+          {/* Compact 12 Bhava Arudhas (AL–UL) Reference Table near Sudarshana */}
+          <section className="bg-[#11161F] border border-[#222B3A] rounded-lg p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h4 className="font-serif text-sm font-semibold text-[#F5EFE3]">
+                  12 Bhava Arudha Positions (AL / A1 – UL / A12)
+                </h4>
+                <p className="text-[11px] text-[#8D97A7]">
+                  BPHS Arudha Padas with 1st/7th exception (+10 shift) and sign occupants
+                </p>
+              </div>
+              <span className="font-mono text-[11px] text-[#F2D184]">
+                AL: {detailedArudhas[0].arudhaSignName} · UL:{' '}
+                {detailedArudhas[11].arudhaSignName}
+              </span>
+            </div>
+            <div className="overflow-x-auto overscroll-x-contain rounded-md border border-[#1E2736]">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="bg-[#0D1119] border-b border-[#1E2736] text-[10px] uppercase tracking-wider text-[#7D889B]">
+                    <th className="py-2 pl-3 pr-2 font-medium">Pada</th>
+                    <th className="py-2 px-2 font-medium">House Sign</th>
+                    <th className="py-2 px-2 font-medium">Lord → Sign</th>
+                    <th className="py-2 px-2 font-medium">Arudha Sign</th>
+                    <th className="py-2 pl-2 pr-3 font-medium text-right">
+                      Occupants
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#1A2230]">
+                  {detailedArudhas.map((row) => (
+                    <tr
+                      key={row.house}
+                      title={row.exceptionNote}
+                      className={
+                        row.isPrimaryPada
+                          ? 'bg-[#D4A853]/[0.06] hover:bg-[#D4A853]/10'
+                          : 'hover:bg-[#151C28]'
+                      }
+                    >
+                      <td className="py-1.5 pl-3 pr-2 whitespace-nowrap font-mono">
+                        <span
+                          className={
+                            row.isPrimaryPada
+                              ? 'text-[#F2D184] font-semibold'
+                              : 'text-[#D4A853] font-semibold'
+                          }
+                        >
+                          {row.code}
+                        </span>
+                        <span className="text-[#7D889B] ml-1.5 text-[10.5px]">
+                          H{row.house}
+                        </span>
+                      </td>
+                      <td className="py-1.5 px-2 whitespace-nowrap text-[#C8CFD9]">
+                        {row.houseSignName}
+                      </td>
+                      <td className="py-1.5 px-2 whitespace-nowrap text-[#9DA6B5]">
+                        <strong className="text-[#EAE4D7] font-medium">
+                          {row.lord}
+                        </strong>{' '}
+                        in {row.lordSignAbbr} (H{row.lordHouseFromLagna})
+                      </td>
+                      <td className="py-1.5 px-2 whitespace-nowrap">
+                        <span
+                          className={
+                            row.isPrimaryPada
+                              ? 'text-[#F2D184] font-medium'
+                              : 'text-[#F5EFE3]'
+                          }
+                        >
+                          {row.arudhaSignName}
+                        </span>{' '}
+                        <span className="font-mono text-[10.5px] text-[#7D889B]">
+                          (H{row.arudhaHouseFromLagna})
+                        </span>
+                        {row.exceptionApplied && (
+                          <span className="ml-1 font-mono text-[10px] text-amber-300">
+                            +10
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-1.5 pl-2 pr-3 text-right font-mono text-[11px] whitespace-nowrap text-[#C8CFD9]">
+                        {row.occupants.length === 0
+                          ? '—'
+                          : row.occupants
+                              .map((o) => `${o.abbr}${o.isRetrograde ? '®' : ''}`)
+                              .join(' ')}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
         </div>
       )}
     </div>

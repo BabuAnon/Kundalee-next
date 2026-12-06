@@ -10,9 +10,9 @@ import {
   Upload,
 } from 'lucide-react';
 import { CityRecord } from '../data/offlineCities';
+import { computeBarhaspatyaSamvatsara } from '../engine/natalReferenceEngine';
 import {
   BirthInput,
-  CalculationPreset,
   ChartCalculationResult,
   SuryaSiddhantaConfig,
   formatDMS,
@@ -28,7 +28,6 @@ interface BirthDataSidebarProps {
   birth: BirthInput;
   onChangeBirth: (next: BirthInput) => void;
   config: SuryaSiddhantaConfig;
-  onSelectPreset: (preset: CalculationPreset) => void;
   onToggleBhujantara: (enabled: boolean) => void;
   onOpenBijaInspector: () => void;
   onOpenSavedCharts: () => void;
@@ -70,7 +69,6 @@ export const BirthDataSidebar: React.FC<BirthDataSidebarProps> = ({
   birth,
   onChangeBirth,
   config,
-  onSelectPreset,
   onToggleBhujantara,
   onOpenBijaInspector,
   onOpenSavedCharts,
@@ -93,6 +91,15 @@ export const BirthDataSidebar: React.FC<BirthDataSidebarProps> = ({
       setFeedback((prev) => (prev?.text === text ? null : prev));
     }, 3500);
   };
+
+  const jupiterYear = useMemo(
+    () =>
+      computeBarhaspatyaSamvatsara(
+        chart.ahargana,
+        config.bhaganaBija.jupiter
+      ),
+    [chart.ahargana, config.bhaganaBija.jupiter]
+  );
 
   // Historical India Timezone Detection (WWII War Time & Pre-1906 Standardization)
   const indiaTimezoneNotice = useMemo(() => {
@@ -424,45 +431,19 @@ export const BirthDataSidebar: React.FC<BirthDataSidebarProps> = ({
           </button>
         </div>
 
-        {/* 3-Way Calculation Preset Toggle */}
-        <div
-          className="grid grid-cols-3 p-0.5 bg-[#0B0E14] border border-[#232C3C] rounded-md"
-          role="group"
-          aria-label="Surya Siddhanta calculation preset"
-        >
-          <button
-            type="button"
-            onClick={() => onSelectPreset('classical')}
-            className={`px-2 py-1.5 text-[11px] font-medium rounded whitespace-nowrap transition-colors ${
-              config.preset === 'classical'
-                ? 'bg-[#D4A853] text-[#0B0E14]'
-                : 'text-[#9DA6B5] hover:text-[#EAE4D7]'
-            }`}
-          >
-            Classical
-          </button>
-          <button
-            type="button"
-            onClick={() => onSelectPreset('makaranda')}
-            className={`px-2 py-1.5 text-[11px] font-medium rounded whitespace-nowrap transition-colors ${
-              config.preset === 'makaranda'
-                ? 'bg-[#D4A853] text-[#0B0E14]'
-                : 'text-[#9DA6B5] hover:text-[#EAE4D7]'
-            }`}
-          >
-            Makaranda
-          </button>
-          <button
-            type="button"
-            onClick={() => onSelectPreset('vinayjha')}
-            className={`px-2 py-1.5 text-[11px] font-medium rounded whitespace-nowrap transition-colors ${
-              config.preset === 'vinayjha'
-                ? 'bg-[#D4A853] text-[#0B0E14]'
-                : 'text-[#9DA6B5] hover:text-[#EAE4D7]'
-            }`}
-          >
-            Vinay Jha
-          </button>
+        {/* Locked Pure Vinay Jha Engine Badge */}
+        <div className="px-2.5 py-2 rounded-md bg-[#0B0E14] border border-[#D4A853]/30 flex items-center justify-between gap-2">
+          <div>
+            <div className="text-xs font-semibold text-[#F2D184]">
+              Vinay Jha (kundlee.dll)
+            </div>
+            <div className="text-[10.5px] text-[#7F8B9E]">
+              Phalit.exe v9.6.3 · Pure Surya Siddhanta
+            </div>
+          </div>
+          <span className="font-mono text-[10px] uppercase tracking-wider px-1.5 py-0.5 rounded bg-[#D4A853]/15 text-[#F2D184] border border-[#D4A853]/30">
+            Locked
+          </span>
         </div>
 
         {/* Bhujantara (Ch. 2 v. 46) Quick Toggle */}
@@ -539,6 +520,20 @@ export const BirthDataSidebar: React.FC<BirthDataSidebarProps> = ({
             <dt className="text-[#8691A4]">Kaliyuga Year</dt>
             <dd className="font-mono tabular-nums text-[#EAE4D7]">
               {chart.kaliyugaYear.toFixed(3)}
+            </dd>
+          </div>
+          <div
+            className="py-2 flex items-center justify-between gap-2"
+            title={`Surya Siddhanta Ch. 1 v. 55 Barhaspatya Samvatsara · Kali Jovian Year #${jupiterYear.kaliJovianYearRunning} · Mean Guru in ${jupiterYear.meanJupiterSignName} (${jupiterYear.progressInSignPct.toFixed(1)}%)`}
+          >
+            <dt className="text-[#8691A4]">Jupiter Year (Samvatsara)</dt>
+            <dd className="text-right">
+              <span className="font-medium text-[#F2D184]">
+                {jupiterYear.name}
+              </span>
+              <span className="ml-1.5 font-mono tabular-nums text-[11px] text-[#8D97A7]">
+                #{jupiterYear.number}/60
+              </span>
             </dd>
           </div>
           <div className="py-2 flex items-center justify-between gap-2">

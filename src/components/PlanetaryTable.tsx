@@ -12,7 +12,6 @@ import {
   formatDMS,
 } from '../engine/suryaSiddhanta';
 import {
-  CharaKarakaScheme,
   computeCharaKarakas,
   computeVargaSign,
 } from '../engine/vargas';
@@ -21,8 +20,6 @@ interface PlanetaryTableProps {
   chart: ChartCalculationResult;
   uchchadi: Record<PlanetId, UchchadiInfo>;
   bhavesha: BhaveshaSummary;
-  karakaScheme: CharaKarakaScheme;
-  onChangeKarakaScheme: (scheme: CharaKarakaScheme) => void;
   hoveredPlanet: PlanetId | null;
   onHoverPlanet: (id: PlanetId | null) => void;
 }
@@ -69,12 +66,10 @@ export const PlanetaryTable: React.FC<PlanetaryTableProps> = ({
   chart,
   uchchadi,
   bhavesha,
-  karakaScheme,
-  onChangeKarakaScheme,
   hoveredPlanet,
   onHoverPlanet,
 }) => {
-  const karakaResult = computeCharaKarakas(chart.planets, karakaScheme);
+  const karakaResult = computeCharaKarakas(chart.planets);
   const { byPlanet: karakasByPlanet, tieInfo } = karakaResult;
   const ascD9 = computeVargaSign(chart.ascendant.longitude, 'D9');
   const bhavamshadiMap = useMemo(() => computeBhavamshadiMap(chart), [chart]);
@@ -95,38 +90,9 @@ export const PlanetaryTable: React.FC<PlanetaryTableProps> = ({
           </p>
         </div>
 
-        {/* 7-Karaka vs 8-Karaka Segmented Control */}
-        <div className="flex items-center gap-3">
-          <span className="text-xs text-[#8994A7] hidden sm:inline">Jaimini Scheme</span>
-          <div
-            className="inline-flex items-center p-0.5 bg-[#0B0E14] border border-[#232C3C] rounded-md"
-            role="group"
-            aria-label="Chara Karaka scheme"
-          >
-            <button
-              type="button"
-              onClick={() => onChangeKarakaScheme('7')}
-              className={`px-3 py-1.5 text-xs font-medium rounded whitespace-nowrap shrink-0 transition-colors ${
-                karakaScheme === '7'
-                  ? 'bg-[#D4A853] text-[#0B0E14]'
-                  : 'text-[#9DA6B5] hover:text-[#EAE4D7]'
-              }`}
-            >
-              7-Karaka
-            </button>
-            <button
-              type="button"
-              onClick={() => onChangeKarakaScheme('8')}
-              className={`px-3 py-1.5 text-xs font-medium rounded whitespace-nowrap shrink-0 transition-colors ${
-                karakaScheme === '8'
-                  ? 'bg-[#D4A853] text-[#0B0E14]'
-                  : 'text-[#9DA6B5] hover:text-[#EAE4D7]'
-              }`}
-            >
-              8-Karaka (with PiK)
-            </button>
-          </div>
-        </div>
+        <span className="text-[11px] font-mono text-[#BFA875] px-2.5 py-1 rounded bg-[#0D1118] border border-[#222B3A]">
+          7-Karaka · Auto Rahu Tie-Breaker
+        </span>
       </div>
 
       {/* BPHS 7-Karaka 1-Arcminute Tie-Breaker Notice */}
@@ -253,7 +219,15 @@ export const PlanetaryTable: React.FC<PlanetaryTableProps> = ({
                 —
               </td>
               <td className="py-2.5 px-3 whitespace-nowrap text-xs text-[#C6CDD9]">
-                {RASHI_NAMES[ascD9.signIndex].en}
+                <span>{RASHI_NAMES[ascD9.signIndex].en}</span>
+                {ascD9.signIndex === chart.ascendant.signIndex && (
+                  <span
+                    className="ml-1.5 px-1.5 py-0.5 text-[10px] font-mono rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/35"
+                    title="Lagna occupies the same sign in D1 Rashi and locked Ancient D9 Navamsha (Vargottama)"
+                  >
+                    Vargottama
+                  </span>
+                )}
               </td>
               <td className="py-2.5 pl-3 pr-5 whitespace-nowrap text-right text-xs text-[#6E7A8D] font-mono">
                 —
@@ -426,7 +400,15 @@ export const PlanetaryTable: React.FC<PlanetaryTableProps> = ({
                   </td>
 
                   <td className="py-2.5 px-3 whitespace-nowrap text-xs text-[#C6CDD9]">
-                    {RASHI_NAMES[d9.signIndex].en}
+                    <span>{RASHI_NAMES[d9.signIndex].en}</span>
+                    {d9.signIndex === p.signIndex && (
+                      <span
+                        className="ml-1.5 px-1.5 py-0.5 text-[10px] font-mono rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/35"
+                        title={`${p.id} occupies ${p.signName} in both D1 Rashi and locked Ancient D9 Navamsha (Vargottama)`}
+                      >
+                        Vargottama
+                      </span>
+                    )}
                   </td>
                   <td className="py-2.5 pl-3 pr-5 whitespace-nowrap text-right font-mono text-xs">
                     {karaka ? (
