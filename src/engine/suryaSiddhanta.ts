@@ -1239,6 +1239,19 @@ export function computeTrueSunLongitudeAtJD(
   return normalize360(m.sun + mandaEquation(mandoccaSun, m.sun, MANDA_EPICYCLE.sun));
 }
 
+/**
+ * Lightweight read-only helper returning exact Sidereal True Sun & Moon longitudes
+ * at any Julian Day UT under the active Surya Siddhanta config.
+ */
+export function computeTrueSunMoonAtJD(
+  julianDayUT: number,
+  config: SuryaSiddhantaConfig
+): { sunLon: number; moonLon: number } {
+  const raw = computeAllTrueLongitudes(computeAhargana(julianDayUT), config);
+  return { sunLon: raw.trueLon.Sun, moonLon: raw.trueLon.Moon };
+}
+
+
 // ---------------------------------------------------------------------------
 // Surya Siddhanta Local Sunrise & Sunset (Kranti + Charaphala, Ch. 2 vv. 60-63)
 // ---------------------------------------------------------------------------

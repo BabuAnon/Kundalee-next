@@ -12,7 +12,9 @@ import {
 } from '../engine/suryaSiddhanta';
 import {
   CLASSICAL_SEVEN_IDS,
+  D60StartMode,
   SHODASHAVARGA_DIVISIONS,
+  VargaScheme,
   computeKarakamshaAnalysis,
   computeVargaAnalysis,
   getVargaMeta,
@@ -96,17 +98,19 @@ export const VargasKarakamshaPanel: React.FC<VargasKarakamshaPanelProps> = ({
   const [selectionMode, setSelectionMode] = useState<SelectionMode>('varga');
   const [division, setDivision] = useState<number>(9);
   const [chkVarg, setChkVarg] = useState<boolean>(false);
+  const [vargaScheme, setVargaScheme] = useState<VargaScheme>('bphs');
+  const [d60Start, setD60Start] = useState<D60StartMode>('sign');
   const [subTab, setSubTab] = useState<AnalyticsSubTab>('positions');
 
   const analysis = useMemo(() => {
     if (selectionMode === 'karakamsha_d9') {
-      return computeKarakamshaAnalysis(chart, 'D9');
+      return computeKarakamshaAnalysis(chart, 'D9', vargaScheme);
     }
     if (selectionMode === 'karakamsha_d1') {
-      return computeKarakamshaAnalysis(chart, 'D1');
+      return computeKarakamshaAnalysis(chart, 'D1', vargaScheme);
     }
-    return computeVargaAnalysis(chart, division, chkVarg);
-  }, [chart, selectionMode, division, chkVarg]);
+    return computeVargaAnalysis(chart, division, chkVarg, vargaScheme, d60Start);
+  }, [chart, selectionMode, division, chkVarg, vargaScheme, d60Start]);
 
   const isNonShodashavarga =
     selectionMode === 'varga' && !isShodashavargaDivision(division);
@@ -284,40 +288,108 @@ export const VargasKarakamshaPanel: React.FC<VargasKarakamshaPanelProps> = ({
             </div>
           </div>
 
-          {/* Vinay Jha chkVarg Toggle (active for non-Shodashavarga divisions) */}
-          {isNonShodashavarga ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[11px] font-mono text-[#9DA6B5]">chkVarg:</span>
-              <div className="inline-flex rounded-md border border-[#283244] bg-[#0D1119] p-0.5">
-                <button
-                  type="button"
-                  onClick={() => setChkVarg(false)}
-                  className={`px-2.5 py-1 text-xs font-medium rounded transition-colors whitespace-nowrap ${
-                    !chkVarg
-                      ? 'bg-[#D4A853]/20 text-[#F2D184] border border-[#D4A853]/45'
-                      : 'text-[#8D97A7] hover:text-[#EAE4D7] border border-transparent'
-                  }`}
-                >
-                  Continuous Harmonic
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setChkVarg(true)}
-                  className={`px-2.5 py-1 text-xs font-medium rounded transition-colors whitespace-nowrap ${
-                    chkVarg
-                      ? 'bg-[#D4A853]/20 text-[#F2D184] border border-[#D4A853]/45'
-                      : 'text-[#8D97A7] hover:text-[#EAE4D7] border border-transparent'
-                  }`}
-                >
-                  Odd/Even Reverse
-                </button>
+          {/* Right-side Scheme & Rule Controls: BPHS vs Sitaram Jha (B04), D60 chkD60, or chkVarg */}
+          <div className="flex flex-wrap items-center gap-3">
+            {isNonShodashavarga ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[11px] font-mono text-[#9DA6B5]">chkVarg:</span>
+                <div className="inline-flex rounded-md border border-[#283244] bg-[#0D1119] p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setChkVarg(false)}
+                    className={`px-2.5 py-1 text-xs font-medium rounded transition-colors whitespace-nowrap ${
+                      !chkVarg
+                        ? 'bg-[#D4A853]/20 text-[#F2D184] border border-[#D4A853]/45'
+                        : 'text-[#8D97A7] hover:text-[#EAE4D7] border border-transparent'
+                    }`}
+                  >
+                    Continuous Harmonic
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setChkVarg(true)}
+                    className={`px-2.5 py-1 text-xs font-medium rounded transition-colors whitespace-nowrap ${
+                      chkVarg
+                        ? 'bg-[#D4A853]/20 text-[#F2D184] border border-[#D4A853]/45'
+                        : 'text-[#8D97A7] hover:text-[#EAE4D7] border border-transparent'
+                    }`}
+                  >
+                    Odd/Even Reverse
+                  </button>
+                </div>
               </div>
-            </div>
-          ) : (
-            <span className="text-[11px] font-mono text-[#7D889B]">
-              {analysis.ruleBadge}
-            </span>
-          )}
+            ) : (
+              <>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[11px] font-mono text-[#9DA6B5]">Scheme:</span>
+                  <div
+                    className="inline-flex rounded-md border border-[#283244] bg-[#0D1119] p-0.5"
+                    role="group"
+                    aria-label="Shodashavarga calculation scheme"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setVargaScheme('bphs')}
+                      className={`px-2.5 py-1 text-xs font-medium rounded transition-colors whitespace-nowrap ${
+                        vargaScheme === 'bphs'
+                          ? 'bg-[#D4A853]/20 text-[#F2D184] border border-[#D4A853]/45'
+                          : 'text-[#8D97A7] hover:text-[#EAE4D7] border border-transparent'
+                      }`}
+                    >
+                      Parashari (BPHS)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setVargaScheme('sitaramjha')}
+                      className={`px-2.5 py-1 text-xs font-medium rounded transition-colors whitespace-nowrap ${
+                        vargaScheme === 'sitaramjha'
+                          ? 'bg-[#D4A853]/20 text-[#F2D184] border border-[#D4A853]/45'
+                          : 'text-[#8D97A7] hover:text-[#EAE4D7] border border-transparent'
+                      }`}
+                    >
+                      Sitaram Jha (B04)
+                    </button>
+                  </div>
+                </div>
+
+                {selectionMode === 'varga' && division === 60 && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-[11px] font-mono text-[#9DA6B5]">
+                      D60 Start (chkD60):
+                    </span>
+                    <div
+                      className="inline-flex rounded-md border border-[#283244] bg-[#0D1119] p-0.5"
+                      role="group"
+                      aria-label="D60 Shashtiamsha starting sign"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setD60Start('sign')}
+                        className={`px-2.5 py-1 text-xs font-medium rounded transition-colors whitespace-nowrap ${
+                          d60Start === 'sign'
+                            ? 'bg-[#D4A853]/20 text-[#F2D184] border border-[#D4A853]/45'
+                            : 'text-[#8D97A7] hover:text-[#EAE4D7] border border-transparent'
+                        }`}
+                      >
+                        From Sign
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setD60Start('aries')}
+                        className={`px-2.5 py-1 text-xs font-medium rounded transition-colors whitespace-nowrap ${
+                          d60Start === 'aries'
+                            ? 'bg-[#D4A853]/20 text-[#F2D184] border border-[#D4A853]/45'
+                            : 'text-[#8D97A7] hover:text-[#EAE4D7] border border-transparent'
+                        }`}
+                      >
+                        From Aries
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
         </div>
       </section>
 

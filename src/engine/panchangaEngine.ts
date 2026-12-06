@@ -12,16 +12,17 @@
 
 import { ClassicalPlanetId } from './kundaleeAnalysis';
 import {
-  BirthInput,
   NAKSHATRA_LIST,
   PlanetId,
   SuryaSiddhantaConfig,
   YOGA_NAMES,
   calculateBirthChart,
   computeLocalSunriseSunset,
+  computeTrueSunMoonAtJD,
   dateToJulianDayUT,
   julianDayToDate,
   normalize360,
+  positiveMod,
 } from './suryaSiddhanta';
 
 export interface PanchangaLocationInput {
@@ -226,28 +227,6 @@ function getKaranaName(karana1to60: number): string {
   return MOVABLE_KARANAS[(karana1to60 - 2) % 7];
 }
 
-function evaluateSunMoonAtJD(
-  jdUT: number,
-  loc: PanchangaLocationInput,
-  config: SuryaSiddhantaConfig
-): { sunLon: number; moonLon: number } {
-  const d = julianDayToDate(jdUT, loc.utcOffset);
-  const input: BirthInput = {
-    name: 'Panchanga Sample',
-    date: `${String(d.year).padStart(4, '0')}-${String(d.month).padStart(2, '0')}-${String(d.day).padStart(2, '0')}`,
-    time: `${String(d.hour).padStart(2, '0')}:${String(d.minute).padStart(2, '0')}:${String(d.second).padStart(2, '0')}`,
-    utcOffset: loc.utcOffset,
-    latitude: loc.latitude,
-    longitude: loc.longitude,
-    locationName: loc.locationName,
-  };
-  const c = calculateBirthChart(input, config);
-  return {
-    sunLon: c.planets[0].longitude,
-    moonLon: c.planets[1].longitude,
-  };
-}
-
 /**
  * Exact bisection root-finder for Panchanga limb transition times (precision < 30 seconds).
  * `evalIndex(jd)` returns the integer limb index at `jd`.
@@ -416,10 +395,11 @@ export function computePanchangaAndMuhurta(
   const dinamanaHours = dinamanaDays * 24;
   const ratrimanaHours = ratrimanaDays * 24;
 
-  // Vedic weekday (0=Sun..6=Sat) based on the active sunrise civil date
-  const vedicWeekdayIndex = new Date(
-    Date.UTC(vedicCivilDate.year, vedicCivilDate.month - 1, vedicCivilDate.day)
-  ).getUTCDay();
+  // Vedic weekday (0=Sun..6=Sat) via exact Julian Day math (accurate for pre-1582 Julian dates)
+  const vedicWeekdayIndex = positiveMod(
+    Math.floor(sunriseJD + input.utcOffset / 24 + 0.5) + 1,
+    7
+  );
   const weekdayDef = WEEKDAY_INFO[vedicWeekdayIndex];
 
   // Current chart at selected time
@@ -444,7 +424,7 @@ export function computePanchangaAndMuhurta(
   const tithiIdx = Math.floor(tithiVal) + 1;
   const tithiProg = (tithiVal - Math.floor(tithiVal)) * 100;
   const tithiEndJD = findLimbEndJD(selectedJD, tithiIdx, 0.98 * (1 - tithiProg / 100), (jd) => {
-    const s = evaluateSunMoonAtJD(jd, input, config);
+    const s = computeTrueSunMoonAtJD(jd, config);
     return Math.floor(normalize360(s.moonLon - s.sunLon) / 12) + 1;
   });
   const tithiInfo = getTithiName(tithiIdx);
@@ -456,7 +436,7 @@ export function computePanchangaAndMuhurta(
   const nakProg = (nakVal - Math.floor(nakVal)) * 100;
   const nakPada = Math.min(4, Math.floor(((nakVal - Math.floor(nakVal)) * 4)) + 1);
   const nakEndJD = findLimbEndJD(selectedJD, nakIdx, 1.01 * (1 - nakProg / 100), (jd) => {
-    const s = evaluateSunMoonAtJD(jd, input, config);
+    const s = computeTrueSunMoonAtJD(jd, config);
     return Math.floor(s.moonLon / (360 / 27)) % 27;
   });
   const nakDef = NAKSHATRA_LIST[nakIdx];
@@ -467,7 +447,7 @@ export function computePanchangaAndMuhurta(
   const yogaIdx = Math.floor(yogaVal) % 27;
   const yogaProg = (yogaVal - Math.floor(yogaVal)) * 100;
   const yogaEndJD = findLimbEndJD(selectedJD, yogaIdx, 0.94 * (1 - yogaProg / 100), (jd) => {
-    const s = evaluateSunMoonAtJD(jd, input, config);
+    const s = computeTrueSunMoonAtJD(jd, config);
     return Math.floor(normalize360(s.sunLon + s.moonLon) / (360 / 27)) % 27;
   });
 
@@ -476,7 +456,7 @@ export function computePanchangaAndMuhurta(
   const karanaIdx = Math.floor(karanaVal) + 1;
   const karanaProg = (karanaVal - Math.floor(karanaVal)) * 100;
   const karanaEndJD = findLimbEndJD(selectedJD, karanaIdx, 0.49 * (1 - karanaProg / 100), (jd) => {
-    const s = evaluateSunMoonAtJD(jd, input, config);
+    const s = computeTrueSunMoonAtJD(jd, config);
     return Math.floor(normalize360(s.moonLon - s.sunLon) / 6) + 1;
   });
   const karanaName = getKaranaName(karanaIdx);

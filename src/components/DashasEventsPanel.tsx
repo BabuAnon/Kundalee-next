@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Calendar, ChevronDown, ChevronRight, Crosshair } from 'lucide-react';
 import {
+  CharaDashaScheme,
   KcdGatiInfo,
   MULTI_DASHA_YEAR_MODES,
   MultiDashaYearMode,
@@ -41,7 +42,7 @@ const DASHA_SUB_TABS: ReadonlyArray<{ id: DashaSubTab; label: string; note: stri
   { id: 'kalachakra', label: 'Kalachakra (A74)', note: 'D1..D60 Varga · Gati & Deha/Jeeva' },
   { id: 'ashtottari', label: 'Ashtottari (108y)', note: '28-Star Abhijit · 3 Levels' },
   { id: 'yogini', label: 'Yogini (36y)', note: '8-Yogini Cycle · 3 Levels' },
-  { id: 'chara', label: 'Jaimini Chara', note: '7 Karakas & K.N. Rao Sign Dasha' },
+  { id: 'chara', label: 'Jaimini Chara', note: 'modCharaJha (144y) & K.N. Rao' },
 ];
 
 const QUICK_KCD_VARGAS: ReadonlyArray<VargaId> = ['D1', 'D9', 'D10', 'D60'];
@@ -76,11 +77,12 @@ export const DashasEventsPanel: React.FC<DashasEventsPanelProps> = ({
   onHoverPlanet,
 }) => {
   const [activeSubTab, setActiveSubTab] = useState<DashaSubTab>('vimshottari');
+  const [charaScheme, setCharaScheme] = useState<CharaDashaScheme>('vinayjha');
 
   // Compute all 5 Dasha systems deterministically
   const bundle = useMemo(
-    () => computeMultiDashaBundle(chart, yearMode, taraShift, kcdVarga),
-    [chart, yearMode, taraShift, kcdVarga]
+    () => computeMultiDashaBundle(chart, yearMode, taraShift, kcdVarga, charaScheme),
+    [chart, yearMode, taraShift, kcdVarga, charaScheme]
   );
 
   // Synchronized 5-system snapshot for selected Event Date
@@ -179,7 +181,7 @@ export const DashasEventsPanel: React.FC<DashasEventsPanelProps> = ({
                 aria-label="Global Dasha year length mode"
                 className="inline-flex items-center bg-[#0B0E14] border border-[#222B3A] rounded-md p-1 gap-1"
               >
-                {(['tithi', 'solar', 'savana'] as MultiDashaYearMode[]).map((mode) => {
+                {(['tithi', 'true_tithi', 'solar', 'savana'] as MultiDashaYearMode[]).map((mode) => {
                   const cfg = MULTI_DASHA_YEAR_MODES[mode];
                   const active = yearMode === mode;
                   return (
@@ -1618,10 +1620,10 @@ export const DashasEventsPanel: React.FC<DashasEventsPanelProps> = ({
 
           {/* 12-Sign Chara Dasha MD -> AD Drilldown */}
           <section className="bg-[#11161F] border border-[#222B3A] rounded-lg p-4 sm:p-5 space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[#1D2533] pb-4">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-[#1D2533] pb-4">
               <div className="space-y-1">
                 <h3 className="font-serif text-lg font-semibold text-[#F5EFE3]">
-                  Jaimini Chara Dasha (K.N. Rao Method)
+                  Jaimini Chara Dasha ({charaScheme === 'vinayjha' ? 'Vinay Jha · modCharaJha' : 'K.N. Rao Method'})
                 </h3>
                 <div className="flex flex-wrap items-center gap-2 text-xs text-[#9DA6B5]">
                   <span>
@@ -1632,7 +1634,7 @@ export const DashasEventsPanel: React.FC<DashasEventsPanelProps> = ({
                   </span>
                   <span aria-hidden="true">·</span>
                   <span>
-                    9th Sign:{' '}
+                    9th {charaScheme === 'vinayjha' ? 'Cusp' : 'Sign'}:{' '}
                     <strong className="text-[#F2D184] font-medium">
                       {bundle.chara.ninthSignName}
                     </strong>
@@ -1644,10 +1646,49 @@ export const DashasEventsPanel: React.FC<DashasEventsPanelProps> = ({
                       {bundle.chara.sequenceDirection}
                     </strong>
                   </span>
+                  <span aria-hidden="true">·</span>
+                  <span>
+                    2-Cycle Span:{' '}
+                    <strong className="text-[#EAE4D7] font-mono tabular-nums font-medium">
+                      {bundle.chara.totalCycleYears}y
+                    </strong>
+                  </span>
                 </div>
               </div>
-              <div className="text-[11px] text-[#7D889B]">
-                12 equal Antardashas per sign · Dual-lord Sco/Aqu rule applied
+              <div className="flex flex-col items-start lg:items-end gap-1.5">
+                <div
+                  role="group"
+                  aria-label="Chara Dasha Scheme"
+                  className="inline-flex items-center bg-[#0B0E14] border border-[#222B3A] rounded-md p-1 gap-1"
+                >
+                  <button
+                    type="button"
+                    onClick={() => setCharaScheme('vinayjha')}
+                    className={`px-2.5 py-1 rounded text-xs font-medium transition-colors whitespace-nowrap ${
+                      charaScheme === 'vinayjha'
+                        ? 'bg-[#D4A853] text-[#0B0E14] font-semibold'
+                        : 'text-[#9DA6B5] hover:text-[#F2ECE0] hover:bg-[#171E2B]'
+                    }`}
+                  >
+                    Vinay Jha (modCharaJha)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCharaScheme('knrao')}
+                    className={`px-2.5 py-1 rounded text-xs font-medium transition-colors whitespace-nowrap ${
+                      charaScheme === 'knrao'
+                        ? 'bg-[#D4A853] text-[#0B0E14] font-semibold'
+                        : 'text-[#9DA6B5] hover:text-[#F2ECE0] hover:bg-[#171E2B]'
+                    }`}
+                  >
+                    K.N. Rao
+                  </button>
+                </div>
+                <div className="text-[11px] text-[#7D889B]">
+                  {charaScheme === 'vinayjha'
+                    ? '144y 2-cycle (Y & 12−Y) · Narayana 5-step AD · ±1 only on Sco/Aqu'
+                    : '12 equal Antardashas per sign · K.N. Rao dual-lord & ±1 rules'}
+                </div>
               </div>
             </div>
 
@@ -1738,43 +1779,56 @@ export const DashasEventsPanel: React.FC<DashasEventsPanelProps> = ({
                           </td>
                         </tr>
 
-                        {isExpanded &&
-                          md.antardashas.map((ad, adPos) => {
-                            const isAdActive =
-                              isMdActive && snapshot.chara?.ad.signIndex === ad.signIndex;
-                            return (
-                              <tr
-                                key={`chara-ad-${md.index}-${adPos}`}
-                                className={
-                                  isAdActive
-                                    ? 'bg-emerald-500/12'
-                                    : 'bg-[#0D1119] hover:bg-[#141B27]'
-                                }
-                              >
+                        {isExpanded && md.antardashas.length > 0 && (
+                          <>
+                            {md.adRuleNote && (
+                              <tr className="bg-[#0B1018]">
                                 <td
-                                  className={`sticky left-0 z-10 py-1.5 pl-9 pr-3 whitespace-nowrap ${
-                                    isAdActive
-                                      ? 'bg-[#0F1F1B] text-emerald-300 font-medium'
-                                      : 'bg-[#0D1119] text-[#EAE4D7]'
-                                  }`}
+                                  colSpan={5}
+                                  className="py-1.5 px-9 text-[11px] text-[#9DA6B5]"
                                 >
-                                  {md.signName} → {ad.signName} AD
-                                </td>
-                                <td className="py-1.5 px-3 text-[#7D889B] whitespace-nowrap">
-                                  Sub-period {adPos + 1} / 12
-                                </td>
-                                <td className="py-1.5 px-3 font-mono tabular-nums text-[#9DA6B5] whitespace-nowrap">
-                                  {ad.startDate}
-                                </td>
-                                <td className="py-1.5 px-3 font-mono tabular-nums text-[#9DA6B5] whitespace-nowrap">
-                                  {ad.endDate}
-                                </td>
-                                <td className="py-1.5 px-3 font-mono tabular-nums text-right text-[#8E98A8] whitespace-nowrap">
-                                  {formatDurationYMD(ad.durationYears)}
+                                  Narayana AD Start: <span className="text-[#F2D184] font-medium">{md.adStartSignName}</span> — {md.adRuleNote}
                                 </td>
                               </tr>
-                            );
-                          })}
+                            )}
+                            {md.antardashas.map((ad, adPos) => {
+                              const isAdActive =
+                                isMdActive && snapshot.chara?.ad.signIndex === ad.signIndex;
+                              return (
+                                <tr
+                                  key={`chara-ad-${md.index}-${adPos}`}
+                                  className={
+                                    isAdActive
+                                      ? 'bg-emerald-500/12'
+                                      : 'bg-[#0D1119] hover:bg-[#141B27]'
+                                  }
+                                >
+                                  <td
+                                    className={`sticky left-0 z-10 py-1.5 pl-9 pr-3 whitespace-nowrap ${
+                                      isAdActive
+                                        ? 'bg-[#0F1F1B] text-emerald-300 font-medium'
+                                        : 'bg-[#0D1119] text-[#EAE4D7]'
+                                    }`}
+                                  >
+                                    {md.signName} → {ad.signName} AD
+                                  </td>
+                                  <td className="py-1.5 px-3 text-[#7D889B] whitespace-nowrap">
+                                    Sub-period {adPos + 1} / 12
+                                  </td>
+                                  <td className="py-1.5 px-3 font-mono tabular-nums text-[#9DA6B5] whitespace-nowrap">
+                                    {ad.startDate}
+                                  </td>
+                                  <td className="py-1.5 px-3 font-mono tabular-nums text-[#9DA6B5] whitespace-nowrap">
+                                    {ad.endDate}
+                                  </td>
+                                  <td className="py-1.5 px-3 font-mono tabular-nums text-right text-[#8E98A8] whitespace-nowrap">
+                                    {formatDurationYMD(ad.durationYears)}
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </>
+                        )}
                       </React.Fragment>
                     );
                   })}

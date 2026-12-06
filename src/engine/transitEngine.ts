@@ -6,7 +6,6 @@
  */
 
 import { AshtakavargaResult } from './ashtakavarga';
-import { GOCHAR_VEDHA_MAP, SadeSatiStatus, computeGochar, isVedhaExemptPair } from './gochar';
 import {
   ClassicalPlanetId,
   UchchadiInfo,
@@ -28,6 +27,124 @@ import { computeDivisionalPosition } from './vargaEngine';
 // ===========================================================================
 // A. UCHCHADI GOCHAR & ASHTAKAVARGA TRANSIT ENGINE (A53)
 // ===========================================================================
+
+/**
+ * Exact classical Gochar benefic houses from Natal Moon mapped to their Vedha (obstruction) house
+ * (Phaladeepika Ch. 26 / BPHS).
+ */
+export const GOCHAR_VEDHA_MAP: Record<PlanetId, Record<number, number>> = {
+  Sun: { 3: 9, 6: 12, 10: 4, 11: 5 },
+  Moon: { 1: 5, 3: 9, 6: 12, 7: 2, 10: 4, 11: 8 },
+  Mars: { 3: 12, 6: 9, 11: 5 },
+  Mercury: { 2: 5, 4: 3, 6: 9, 8: 1, 10: 8, 11: 12 },
+  Jupiter: { 2: 12, 5: 4, 7: 3, 9: 10, 11: 8 },
+  Venus: { 1: 8, 2: 7, 3: 1, 4: 10, 5: 9, 8: 5, 9: 11, 11: 6, 12: 3 },
+  Saturn: { 3: 12, 6: 9, 11: 5 },
+  Rahu: { 3: 12, 6: 9, 11: 5 },
+  Ketu: { 3: 12, 6: 9, 11: 5 },
+};
+
+/** Classical mutual Vedha exemptions: Sun <-> Saturn and Moon <-> Mercury */
+export function isVedhaExemptPair(planet: PlanetId, blocker: PlanetId): boolean {
+  return (
+    (planet === 'Sun' && blocker === 'Saturn') ||
+    (planet === 'Saturn' && blocker === 'Sun') ||
+    (planet === 'Moon' && blocker === 'Mercury') ||
+    (planet === 'Mercury' && blocker === 'Moon')
+  );
+}
+
+export type SadeSatiPhase =
+  | 'sadesati_rising'
+  | 'sadesati_peak'
+  | 'sadesati_setting'
+  | 'kantaka_dhaiya'
+  | 'ashtama_dhaiya'
+  | 'none';
+
+export interface SadeSatiStatus {
+  phase: SadeSatiPhase;
+  isActive: boolean;
+  saturnSignName: string;
+  saturnHouseFromMoon: number;
+  natalMoonSignName: string;
+  title: string;
+  description: string;
+}
+
+function computeSadeSatiStatus(
+  transitChart: ChartCalculationResult,
+  natalMoonSignIndex: number,
+  natalMoonSignName: string
+): SadeSatiStatus {
+  const transitSaturn = transitChart.planets.find((p) => p.id === 'Saturn')!;
+  const satHouse = ((transitSaturn.signIndex - natalMoonSignIndex + 12) % 12) + 1;
+
+  if (satHouse === 12) {
+    return {
+      phase: 'sadesati_rising',
+      isActive: true,
+      saturnSignName: transitSaturn.signName,
+      saturnHouseFromMoon: satHouse,
+      natalMoonSignName,
+      title: 'Shani Sade Sati Active — Rising Phase (1st Dhaiya)',
+      description: `Transit Saturn in ${transitSaturn.signName} occupies the 12th house from Natal Moon (${natalMoonSignName}).`,
+    };
+  }
+  if (satHouse === 1) {
+    return {
+      phase: 'sadesati_peak',
+      isActive: true,
+      saturnSignName: transitSaturn.signName,
+      saturnHouseFromMoon: satHouse,
+      natalMoonSignName,
+      title: 'Shani Sade Sati Active — Peak Phase (2nd Dhaiya · Janma Shani)',
+      description: `Transit Saturn in ${transitSaturn.signName} transits directly over Natal Moon (${natalMoonSignName}, 1st house).`,
+    };
+  }
+  if (satHouse === 2) {
+    return {
+      phase: 'sadesati_setting',
+      isActive: true,
+      saturnSignName: transitSaturn.signName,
+      saturnHouseFromMoon: satHouse,
+      natalMoonSignName,
+      title: 'Shani Sade Sati Active — Setting Phase (3rd Dhaiya)',
+      description: `Transit Saturn in ${transitSaturn.signName} occupies the 2nd house from Natal Moon (${natalMoonSignName}).`,
+    };
+  }
+  if (satHouse === 4) {
+    return {
+      phase: 'kantaka_dhaiya',
+      isActive: true,
+      saturnSignName: transitSaturn.signName,
+      saturnHouseFromMoon: satHouse,
+      natalMoonSignName,
+      title: 'Kantaka Shani (4th House Dhaiya · Ardhashtama) Active',
+      description: `Transit Saturn in ${transitSaturn.signName} occupies the 4th house from Natal Moon (${natalMoonSignName}).`,
+    };
+  }
+  if (satHouse === 8) {
+    return {
+      phase: 'ashtama_dhaiya',
+      isActive: true,
+      saturnSignName: transitSaturn.signName,
+      saturnHouseFromMoon: satHouse,
+      natalMoonSignName,
+      title: 'Ashtama Shani (8th House Dhaiya) Active',
+      description: `Transit Saturn in ${transitSaturn.signName} occupies the 8th house from Natal Moon (${natalMoonSignName}).`,
+    };
+  }
+  return {
+    phase: 'none',
+    isActive: false,
+    saturnSignName: transitSaturn.signName,
+    saturnHouseFromMoon: satHouse,
+    natalMoonSignName,
+    title: 'No Active Sade Sati or Dhaiya',
+    description: `Transit Saturn in ${transitSaturn.signName} occupies house ${satHouse} from Natal Moon (${natalMoonSignName}).`,
+  };
+}
 
 export type MoorthiType = 'Swarna' | 'Rajata' | 'Tamra' | 'Loha';
 
@@ -143,17 +260,18 @@ export function computeUchchadiGochar(
   config: SuryaSiddhantaConfig,
   precomputedTransitChart?: ChartCalculationResult
 ): UchchadiGocharResult {
-  const baseGochar = computeGochar(
-    natalChart,
-    ashtakavarga,
-    transitDate,
-    transitTime,
-    config
-  );
-  const transitChart = precomputedTransitChart ?? baseGochar.transitChart;
+  const transitChart =
+    precomputedTransitChart ??
+    computeTransitChart(natalChart, transitDate, transitTime, config);
   const transitUchchadi = computeUchchadiMap(transitChart.planets);
 
   const natalMoonSignIndex = natalChart.planets[1].signIndex;
+  const natalMoonSignName = natalChart.planets[1].signName;
+  const sadeSati = computeSadeSatiStatus(
+    transitChart,
+    natalMoonSignIndex,
+    natalMoonSignName
+  );
   const natalLagnaSignIndex = natalChart.ascendant.signIndex;
   const transitMoon = transitChart.planets[1];
   const transitMoonHouseFromNatalMoon =
@@ -281,7 +399,7 @@ export function computeUchchadiGochar(
       mixed,
       challenging,
     },
-    sadeSati: baseGochar.sadeSati,
+    sadeSati,
   };
 }
 

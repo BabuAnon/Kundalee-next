@@ -124,6 +124,12 @@ export const ShadbalaPanel: React.FC<ShadbalaPanelProps> = ({
   const [expandedPlanet, setExpandedPlanet] = useState<PlanetId | null>(null);
   const [bhavaMode, setBhavaMode] = useState<BhavaBalaMode>('vinayjha');
   const [bhavaSort, setBhavaSort] = useState<BhavaSortMode>('house');
+  const [finalBalaSort, setFinalBalaSort] = useState<'rank' | 'planet'>('rank');
+
+  const sortedFinalBala =
+    finalBalaSort === 'planet'
+      ? bala.finalBala
+      : [...bala.finalBala].sort((a, b) => a.rank - b.rank);
 
   const isAdjusted = tableMode === 'shodashvargiya';
   const isVinayJhaBhava = bhavaMode === 'vinayjha';
@@ -1047,6 +1053,185 @@ export const ShadbalaPanel: React.FC<ShadbalaPanelProps> = ({
               })}
             </tbody>
           </table>
+        </div>
+      </section>
+
+      {/* Vinay Jha Final Bala (modFinalBala — Geometric Uchchadi × Shadbala for All 9 Grahas) */}
+      <section className="bg-[#11161F] border border-[#222B3A] rounded-lg overflow-hidden">
+        <div className="px-5 py-4 border-b border-[#1E2634] flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h2 className="font-serif text-xl font-semibold text-[#F2ECE0] tracking-wide">
+              Final Bala — Geometric Uchchadi × Shadbala (modFinalBala)
+            </h2>
+            <p className="text-xs text-[#8994A7] mt-0.5">
+              All 9 Grahas · Classical 7:{' '}
+              <span className="font-mono text-[#C8D0DC]">
+                2<sup>e</sup> × (Subal % / 100)
+              </span>{' '}
+              · Rahu &amp; Ketu:{' '}
+              <span className="font-mono text-[#C8D0DC]">
+                2<sup>e</sup>
+              </span>{' '}
+              · Normalized against{' '}
+              <span className="font-mono text-[#C8D0DC]">64√2</span>
+            </p>
+          </div>
+
+          <div
+            className="inline-flex items-center p-0.5 bg-[#0B0E14] border border-[#232C3C] rounded-md"
+            role="group"
+            aria-label="Final Bala sort order"
+          >
+            <button
+              type="button"
+              onClick={() => setFinalBalaSort('rank')}
+              className={`px-3 py-1.5 text-xs font-medium rounded whitespace-nowrap shrink-0 transition-colors ${
+                finalBalaSort === 'rank'
+                  ? 'bg-[#D4A853] text-[#0B0E14]'
+                  : 'text-[#9DA6B5] hover:text-[#EAE4D7]'
+              }`}
+            >
+              Rank (#1–#9)
+            </button>
+            <button
+              type="button"
+              onClick={() => setFinalBalaSort('planet')}
+              className={`px-3 py-1.5 text-xs font-medium rounded whitespace-nowrap shrink-0 transition-colors ${
+                finalBalaSort === 'planet'
+                  ? 'bg-[#D4A853] text-[#0B0E14]'
+                  : 'text-[#9DA6B5] hover:text-[#EAE4D7]'
+              }`}
+            >
+              Graha Order
+            </button>
+          </div>
+        </div>
+
+        <div className="overflow-x-auto overscroll-x-contain">
+          <table className="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr className="bg-[#0D1118] border-b border-[#1E2634] text-[11px] text-[#7F8B9E]">
+                <th className="py-2.5 pl-4 pr-3 sticky left-0 z-10 bg-[#0D1118] border-r border-[#1A2230] min-w-[135px]">
+                  Graha
+                </th>
+                <th className="py-2.5 px-2.5 text-center">Rank</th>
+                <th className="py-2.5 px-3 text-left">Uchchadi Sanketa</th>
+                <th className="py-2.5 px-3 text-right">
+                  2<sup>e</sup> Weight
+                </th>
+                <th className="py-2.5 px-3 text-right">Subal %</th>
+                <th className="py-2.5 px-3 text-right text-[#EAE4D7]">Raw Final Bala</th>
+                <th className="py-2.5 pl-3 pr-4 text-left min-w-[180px]">
+                  Normalized % (64√2 = 100%)
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#171E2B]">
+              {sortedFinalBala.map((row) => {
+                const isHovered = hoveredPlanet === row.planetId;
+                const barWidth = Math.max(
+                  2,
+                  Math.min(100, row.normalizedFinalBalaPct)
+                );
+                const rankBadge =
+                  row.rank <= 3
+                    ? 'bg-emerald-500/14 border-emerald-500/35 text-emerald-300'
+                    : row.rank >= 7
+                      ? 'bg-rose-500/14 border-rose-500/35 text-rose-300'
+                      : 'bg-[#171E2B] border-[#263144] text-[#C8D0DC]';
+                const barColor =
+                  row.rank <= 3
+                    ? 'bg-emerald-400/80'
+                    : row.rank >= 7
+                      ? 'bg-rose-400/75'
+                      : 'bg-[#D4A853]/80';
+
+                return (
+                  <tr
+                    key={row.planetId}
+                    onMouseEnter={() => onHoverPlanet(row.planetId)}
+                    onMouseLeave={() => onHoverPlanet(null)}
+                    className={`transition-colors ${
+                      isHovered ? 'bg-[#18202E]' : 'hover:bg-[#151C28]'
+                    }`}
+                  >
+                    <td
+                      className={`py-2.5 pl-4 pr-3 sticky left-0 z-10 border-r border-[#1A2230] transition-colors ${
+                        isHovered ? 'bg-[#18202E]' : 'bg-[#11161F]'
+                      }`}
+                    >
+                      <span className="font-mono font-semibold text-[#D4A853] mr-1.5">
+                        {row.abbr}
+                      </span>
+                      <span className="font-medium text-[#F5EFE3]">
+                        {row.planetId}
+                      </span>
+                      {row.isNode && (
+                        <span className="ml-1.5 text-[10px] font-mono text-[#8994A7]">
+                          (Node)
+                        </span>
+                      )}
+                    </td>
+
+                    <td className="py-2.5 px-2.5 text-center font-mono tabular-nums">
+                      <span
+                        className={`inline-block px-1.5 py-0.5 text-[11px] font-semibold rounded border ${rankBadge}`}
+                      >
+                        #{row.rank}
+                      </span>
+                    </td>
+
+                    <td className="py-2.5 px-3 whitespace-nowrap">
+                      <span className="font-mono font-semibold text-[#F2D184] mr-1.5">
+                        {row.uchchadiCode}
+                      </span>
+                      <span className="text-[#D8D2C5]">{row.dignityLabel}</span>
+                      {row.isCombust && (
+                        <span className="ml-1.5 font-mono text-[10px] text-rose-300">
+                          [Asta]
+                        </span>
+                      )}
+                    </td>
+
+                    <td className="py-2.5 px-3 text-right font-mono tabular-nums text-[#C8D0DC] whitespace-nowrap">
+                      <span>{formatNum(row.uchchadiWeight, 2)}</span>
+                      <span className="text-[10px] text-[#7D889B] ml-1">
+                        (2^{row.exponent})
+                      </span>
+                    </td>
+
+                    <td className="py-2.5 px-3 text-right font-mono tabular-nums text-[#A6B0C2]">
+                      {row.subalPercent !== null
+                        ? `${formatNum(row.subalPercent, 1)}%`
+                        : '—'}
+                    </td>
+
+                    <td className="py-2.5 px-3 text-right font-mono tabular-nums font-semibold text-[#F5EFE3]">
+                      {formatNum(row.rawFinalBala, 2)}
+                    </td>
+
+                    <td className="py-2.5 pl-3 pr-4">
+                      <div className="flex items-baseline justify-between gap-2 font-mono tabular-nums mb-1">
+                        <span className="font-semibold text-[#EAE4D7]">
+                          {formatNum(row.normalizedFinalBalaPct, 1)}%
+                        </span>
+                      </div>
+                      <div className="h-1.5 w-full bg-[#18202E] rounded-full overflow-hidden">
+                        <div
+                          className={`h-full rounded-full transition-all ${barColor}`}
+                          style={{ width: `${barWidth}%` }}
+                        />
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+
+        <div className="px-5 py-3 bg-[#0D1118] border-t border-[#1C2432] text-[11px] text-[#9DA6B5] italic">
+          Vinay Jha doctrinal note: &ldquo;Use Shadbala only when two grahas have equal Uchchadi Bala and their influences need a finer comparison.&rdquo;
         </div>
       </section>
 

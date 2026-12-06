@@ -13,11 +13,14 @@ import {
   ClassicalPlanetId,
   FriendshipLevel,
   RASHI_LORDS,
+  computeSphutaDrishtiVirupas,
+  computeUchchadiMap,
   getPanchadhaMaitri,
 } from './kundaleeAnalysis';
 import {
   CLASSICAL_BHAGANAS,
   ChartCalculationResult,
+  KALIYUGA_EPOCH_JD_UT,
   MAHAYUGA_CIVIL_DAYS,
   PLANET_META,
   PlanetId,
@@ -171,6 +174,38 @@ const SUPERIOR_SHIGHRA_PARAMS: Record<
   Mars: [235, 3, 0],
   Jupiter: [70, -2, 0],
   Saturn: [39, -1, 0],
+};
+
+// Standard classical Surya Siddhanta epicycles (cEven, cOdd) for non-vinayjha presets
+const CLASSICAL_MANDA_EPICYCLE: Record<
+  'Mars' | 'Jupiter' | 'Saturn',
+  [number, number]
+> = {
+  Mars: [75.0, 72.0],
+  Jupiter: [33.0, 32.0],
+  Saturn: [49.0, 48.0],
+};
+
+const CLASSICAL_SHIGHRA_EPICYCLE: Record<
+  'Mars' | 'Jupiter' | 'Saturn',
+  [number, number]
+> = {
+  Mars: [235.0, 232.0],
+  Jupiter: [70.0, 72.0],
+  Saturn: [39.0, 40.0],
+};
+
+/** Exact modFinalBala Uchchadi baseCode (1..9) -> geometric exponent e */
+const FINAL_BALA_EXPONENT_BY_UCHCHADI: Record<number, number> = {
+  1: -1, // Neecha (Debilitated)
+  2: 0, // Adhishatru (Great Enemy)
+  3: 1, // Shatru (Enemy)
+  4: 2, // Sama (Neutral)
+  5: 3, // Mitra (Friend)
+  6: 4, // Adhimitra (Great Friend)
+  7: 5, // Swakshetra (Own)
+  8: 5.5, // Moolatrikona
+  9: 6, // Uchcha (Exalted)
 };
 
 // Weekday order: Sun=0, Mon=1, Tue=2, Wed=3, Thu=4, Fri=5, Sat=6
@@ -346,9 +381,28 @@ export interface KalaLordsInfo {
   isMercuryBenefic: boolean;
 }
 
+export interface FinalBalaRow {
+  planetId: PlanetId;
+  abbr: string;
+  sanskritName: string;
+  isNode: boolean;
+  uchchadiCode: number; // 1..9 or 11..19 if combust
+  uchchadiBaseCode: number; // 1..9
+  isCombust: boolean;
+  dignityLabel: string;
+  exponent: number; // -1, 0, 1, 2, 3, 4, 5, 5.5, 6
+  uchchadiWeight: number; // 2^e
+  subalPercent: number | null; // Classical 7 only; null for Rahu/Ketu
+  rawFinalBala: number; // 2^e * (subalPercent/100) for classical 7; 2^e for nodes
+  normalizedFinalBalaPct: number; // (rawFinalBala * 100) / (64 * sqrt(2))
+  rank: number; // 1 = strongest .. 9 = weakest
+}
+
 export interface BalaAnalysisResult {
   planets: PlanetShadbalaRow[];
   planetById: Record<ClassicalPlanetId, PlanetShadbalaRow>;
+  finalBala: FinalBalaRow[];
+  finalBalaById: Record<PlanetId, FinalBalaRow>;
   bhavas: BhavaBalaRow[];
   kalaLords: KalaLordsInfo;
   strongestPlanet: PlanetShadbalaRow;
@@ -422,68 +476,8 @@ function computeInferiorShighrochcha(
   return normalize360(revFrac * 360 + arcminOffset / 60);
 }
 
-// ---------------------------------------------------------------------------
-// E. Exact Parashari / Vinay Jha Drishti Curve (`A07_DrigBal`)
-// ---------------------------------------------------------------------------
-
-/**
- * Exact Parashari Sphuta Drishti in Virupas (0 to 60) cast by `aspectingPlanet`
- * from `aspectingLon` onto `targetLon` (`d = normalize360(targetLon - aspectingLon)`).
- * Includes Mars (4th/8th), Jupiter (5th/9th), and Saturn (3rd/10th) full-aspect overrides.
- */
-export function drigAspectVirupas(
-  aspectingPlanet: ClassicalPlanetId,
-  targetLon: number,
-  aspectingLon: number
-): number {
-  const d = normalize360(targetLon - aspectingLon);
-
-  if (d < 30 || d >= 300) return 0;
-
-  if (aspectingPlanet === 'Mars') {
-    if (d < 60) return (d - 30) * 0.5; // 0 -> 15
-    if (d < 90) return 15 + (d - 60) * 1.5; // 15 -> 60 (4th full)
-    if (d < 120) return 60 - (d - 90); // 60 -> 30
-    if (d < 150) return 30 - (d - 120); // 30 -> 0
-    if (d < 180) return (d - 150) * 2; // 0 -> 60 (7th full)
-    if (d < 210) return 60; // 60 -> 60 (8th full)
-    if (d < 240) return 60 - (d - 210); // 60 -> 30
-    if (d < 270) return 30 - (d - 240) * 0.5; // 30 -> 15
-    return 15 - (d - 270) * 0.5; // 15 -> 0
-  }
-
-  if (aspectingPlanet === 'Jupiter') {
-    if (d < 60) return (d - 30) * 0.5; // 0 -> 15
-    if (d < 90) return 15 + (d - 60); // 15 -> 45
-    if (d < 120) return 45 + (d - 90) * 0.5; // 45 -> 60 (5th full)
-    if (d < 150) return 60 - (d - 120) * 2; // 60 -> 0
-    if (d < 180) return (d - 150) * 2; // 0 -> 60 (7th full)
-    if (d < 210) return 60 - (d - 180) * 0.5; // 60 -> 45
-    if (d < 240) return 45 + (d - 210) * 0.5; // 45 -> 60 (9th full)
-    if (d < 270) return 60 - (d - 240) * 1.5; // 60 -> 15
-    return 15 - (d - 270) * 0.5; // 15 -> 0
-  }
-
-  if (aspectingPlanet === 'Saturn') {
-    if (d < 60) return (d - 30) * 2; // 0 -> 60 (3rd full)
-    if (d < 90) return 60 - (d - 60) * 0.5; // 60 -> 45
-    if (d < 120) return 45 - (d - 90) * 0.5; // 45 -> 30
-    if (d < 150) return 30 - (d - 120); // 30 -> 0
-    if (d < 180) return (d - 150) * 2; // 0 -> 60 (7th full)
-    if (d < 210) return 60 - (d - 180) * 0.5; // 60 -> 45
-    if (d < 240) return 45 - (d - 210) * 0.5; // 45 -> 30
-    if (d < 270) return 30 + (d - 240); // 30 -> 60 (10th full)
-    return 60 - (d - 270) * 2; // 60 -> 0
-  }
-
-  // Base curve: Sun, Moon, Mercury, Venus
-  if (d < 60) return (d - 30) * 0.5;
-  if (d < 90) return 15 + (d - 60);
-  if (d < 120) return 45 - (d - 90) * 0.5;
-  if (d < 150) return 30 - (d - 120);
-  if (d < 180) return (d - 150) * 2;
-  return (300 - d) * 0.5; // 180..300 -> 60..0
-}
+// Parashari Sphuta Drishti (`A07_DrigBal`) is imported directly from `kundaleeAnalysis.ts`
+// (`computeSphutaDrishtiVirupas`) as the single canonical implementation.
 
 // ---------------------------------------------------------------------------
 // A. Sthana Bala Helpers (`A04_Bal`)
@@ -621,7 +615,7 @@ function computeKalaLords(
   chart: ChartCalculationResult,
   planetMap: Record<ClassicalPlanetId, PlanetPosition>
 ): KalaLordsInfo {
-  const { julianDayUT, solarEvents, panchanga, ahargana } = chart;
+  const { julianDayUT, solarEvents, panchanga } = chart;
   const { sunriseJDUT, sunsetJDUT } = solarEvents;
 
   const isDaytime = julianDayUT >= sunriseJDUT && julianDayUT < sunsetJDUT;
@@ -671,8 +665,11 @@ function computeKalaLords(
   const horaLord = CHALDEAN_ORDER[(varaChaldeanIdx + horaZeroIdx) % 7];
 
   // Abda (360-day Savana year) & Masa (30-day Savana month) lords from Kaliyuga Epoch (Friday = 5)
+  // Computed from exact local civil day number so UTC-negative timezones never slip across Ujjain midnight.
   const effectiveSavanaDay =
-    Math.floor(ahargana) - (panchanga.isPreSunriseVara ? 1 : 0);
+    Math.floor(julianDayUT + chart.input.utcOffset / 24 + 0.5) -
+    Math.floor(KALIYUGA_EPOCH_JD_UT + 0.5) -
+    (panchanga.isPreSunriseVara ? 1 : 0);
   const yearStartDay = Math.floor(effectiveSavanaDay / 360) * 360;
   const monthStartDay = Math.floor(effectiveSavanaDay / 30) * 30;
   const abdaLord = WEEKDAY_LORDS[positiveMod(5 + yearStartDay, 7)];
@@ -750,42 +747,82 @@ function computeSuperiorMandaTrueLon(
   meanSun: number
 ): number {
   const revsPerKalpa = SUPERIOR_MANDOCCA_REVS[planetId];
-  const kaliYears = chart.ahargana / KUNDALEE_SOLAR_YEAR_DAYS;
-  const epochRevs = (KUNDALEE_KALPA_YEARS_AT_KALI / 4320000) * (revsPerKalpa / 1000);
-  const epochFrac = positiveMod(epochRevs, 1.0);
-  const kaliRevs = (kaliYears / KUNDALEE_KALPA_TOTAL_YEARS) * revsPerKalpa;
-  const mandocca = normalize360(positiveMod(epochFrac + kaliRevs, 1.0) * 360);
 
-  const epicycleEq = (
-    target: number,
-    current: number,
-    [cEven, cDiff, shiftDeg]: [number, number, number]
+  if (chart.config.preset === 'vinayjha') {
+    const kaliYears = chart.ahargana / KUNDALEE_SOLAR_YEAR_DAYS;
+    const epochRevs = (KUNDALEE_KALPA_YEARS_AT_KALI / 4320000) * (revsPerKalpa / 1000);
+    const epochFrac = positiveMod(epochRevs, 1.0);
+    const kaliRevs = (kaliYears / KUNDALEE_KALPA_TOTAL_YEARS) * revsPerKalpa;
+    const mandocca = normalize360(positiveMod(epochFrac + kaliRevs, 1.0) * 360);
+
+    const epicycleEq = (
+      target: number,
+      current: number,
+      [cEven, cDiff, shiftDeg]: [number, number, number]
+    ): number => {
+      let delta = normalize360(target - current);
+      let sign = 1;
+      if (delta > 180) {
+        delta = 360 - delta;
+        sign = -1;
+      }
+      const k = Math.max(1e-14, delta);
+      const kRad = k * DEG_TO_RAD;
+      const kShiftRad = (k + shiftDeg * Math.sin(kRad)) * DEG_TO_RAD;
+      const r = (cEven - cDiff * Math.sin(kRad)) / 360.0;
+      return (
+        ((Math.atan((r * Math.sin(kShiftRad)) / (1 + r * Math.cos(kShiftRad))) * 180) /
+          Math.PI) *
+        sign
+      );
+    };
+
+    const mP = SUPERIOR_MANDA_PARAMS[planetId];
+    const sP = SUPERIOR_SHIGHRA_PARAMS[planetId];
+    const s1 = epicycleEq(meanSun, meanLon, sP);
+    const l1 = normalize360(meanLon + 0.5 * s1);
+    const m1 = epicycleEq(mandocca, l1, mP);
+    const l2 = normalize360(l1 + 0.5 * m1);
+    const m2 = epicycleEq(mandocca, l2, mP);
+    return normalize360(meanLon + m2);
+  }
+
+  // Classical & Makaranda presets: standard Surya Siddhanta epicycles & Mandocca
+  const effAhargana = chart.ahargana + chart.bhujantaraMinutes / 1440.0;
+  const kalpaFraction = (452.75 + effAhargana / MAHAYUGA_CIVIL_DAYS) / 1000.0;
+  const mandocca = normalize360(positiveMod(kalpaFraction * revsPerKalpa, 1.0) * 360);
+
+  const classicalMandaEq = (
+    apogee: number,
+    lon: number,
+    [cEven, cOdd]: [number, number]
   ): number => {
-    let delta = normalize360(target - current);
-    let sign = 1;
-    if (delta > 180) {
-      delta = 360 - delta;
-      sign = -1;
-    }
-    const k = Math.max(1e-14, delta);
-    const kRad = k * DEG_TO_RAD;
-    const kShiftRad = (k + shiftDeg * Math.sin(kRad)) * DEG_TO_RAD;
-    const r = (cEven - cDiff * Math.sin(kRad)) / 360.0;
-    return (
-      (Math.atan((r * Math.sin(kShiftRad)) / (1 + r * Math.cos(kShiftRad))) *
-        180) /
-      Math.PI *
-      sign
-    );
+    const sinK = Math.sin(normalize360(apogee - lon) * DEG_TO_RAD);
+    const epi = cEven - (cEven - cOdd) * Math.abs(sinK);
+    const ratio = Math.max(-1, Math.min(1, (epi / 360.0) * sinK));
+    return (Math.asin(ratio) * 180) / Math.PI;
   };
 
-  const mP = SUPERIOR_MANDA_PARAMS[planetId];
-  const sP = SUPERIOR_SHIGHRA_PARAMS[planetId];
-  const s1 = epicycleEq(meanSun, meanLon, sP);
+  const classicalShighraEq = (
+    shighrochcha: number,
+    lon: number,
+    [cEven, cOdd]: [number, number]
+  ): number => {
+    const sRad = normalize360(shighrochcha - lon) * DEG_TO_RAD;
+    const sinS = Math.sin(sRad);
+    const cosS = Math.cos(sRad);
+    const epi = cEven - (cEven - cOdd) * Math.abs(sinS);
+    const r = epi / 360.0;
+    return (Math.atan2(r * sinS, 1 + r * cosS) * 180) / Math.PI;
+  };
+
+  const mEpi = CLASSICAL_MANDA_EPICYCLE[planetId];
+  const sEpi = CLASSICAL_SHIGHRA_EPICYCLE[planetId];
+  const s1 = classicalShighraEq(meanSun, meanLon, sEpi);
   const l1 = normalize360(meanLon + 0.5 * s1);
-  const m1 = epicycleEq(mandocca, l1, mP);
+  const m1 = classicalMandaEq(mandocca, l1, mEpi);
   const l2 = normalize360(l1 + 0.5 * m1);
-  const m2 = epicycleEq(mandocca, l2, mP);
+  const m2 = classicalMandaEq(mandocca, l2, mEpi);
   return normalize360(meanLon + m2);
 }
 
@@ -1080,10 +1117,10 @@ export function computeBalaAnalysis(
     for (const aspectorId of CLASSICAL_PLANETS) {
       if (aspectorId === pid) continue;
       const aspector = planetMap[aspectorId];
-      const virupas = drigAspectVirupas(
+      const virupas = computeSphutaDrishtiVirupas(
         aspectorId,
-        planet.longitude,
-        aspector.longitude
+        aspector.longitude,
+        planet.longitude
       );
       if (isPlanetBeneficForDrik(aspectorId)) {
         beneficAspectSum += virupas;
@@ -1185,14 +1222,14 @@ export function computeBalaAnalysis(
     const lord = RASHI_LORDS[cusp.signIndex];
     const adhipatiBala = planetById[lord].totalVirupas;
     const lordDrishti =
-      drigAspectVirupas(lord, cusp.cusp, planetMap[lord].longitude) / 4;
+      computeSphutaDrishtiVirupas(lord, planetMap[lord].longitude, cusp.cusp) / 4;
 
     // 3. Bhava Drishti Bala (BPHS Ch. 27 v. 28 / A09_DrigBhaav:
     //    Jupiter & Mercury full aspect +1.0, Venus +0.25, Moon +/-0.25 by Paksha, Sun/Mars/Saturn -0.25)
     let drishtiBala = 0;
     for (const pid of CLASSICAL_PLANETS) {
       const p = planetMap[pid];
-      const v = drigAspectVirupas(pid, cusp.cusp, p.longitude);
+      const v = computeSphutaDrishtiVirupas(pid, p.longitude, cusp.cusp);
       if (pid === 'Jupiter' || pid === 'Mercury') {
         drishtiBala += v;
       } else if (pid === 'Venus') {
@@ -1300,9 +1337,58 @@ export function computeBalaAnalysis(
     b.classicalRank = idx + 1;
   });
 
+  // H. Vinay Jha Final Bala (`modFinalBala` — Geometric Uchchadi × Shadbala for all 9 Grahas)
+  const uchchadiMap = computeUchchadiMap(chart.planets);
+  const normDenom = 64 * Math.SQRT2; // 100% normalized ceiling (~90.51)
+
+  const finalBala: FinalBalaRow[] = chart.planets.map((p) => {
+    const u = uchchadiMap[p.id];
+    const exponent = FINAL_BALA_EXPONENT_BY_UCHCHADI[u.baseCode] ?? 2;
+    const uchchadiWeight = Math.pow(2, exponent);
+    const isNode = p.id === 'Rahu' || p.id === 'Ketu';
+    const subalPercent = isNode
+      ? null
+      : planetById[p.id as ClassicalPlanetId].subalPercent;
+    const rawFinalBala = isNode
+      ? uchchadiWeight
+      : uchchadiWeight * ((subalPercent ?? 100) / 100);
+    const normalizedFinalBalaPct = (rawFinalBala * 100) / normDenom;
+
+    return {
+      planetId: p.id,
+      abbr: PLANET_META[p.id].abbr,
+      sanskritName: PLANET_META[p.id].sanskrit,
+      isNode,
+      uchchadiCode: u.code,
+      uchchadiBaseCode: u.baseCode,
+      isCombust: u.isCombust,
+      dignityLabel: u.dignityLabel,
+      exponent,
+      uchchadiWeight,
+      subalPercent,
+      rawFinalBala,
+      normalizedFinalBalaPct,
+      rank: 1,
+    };
+  });
+
+  const finalBalaOrder = [...finalBala].sort(
+    (a, b) => b.rawFinalBala - a.rawFinalBala
+  );
+  finalBalaOrder.forEach((row, idx) => {
+    row.rank = idx + 1;
+  });
+
+  const finalBalaById = {} as Record<PlanetId, FinalBalaRow>;
+  for (const row of finalBala) {
+    finalBalaById[row.planetId] = row;
+  }
+
   return {
     planets: rows,
     planetById,
+    finalBala,
+    finalBalaById,
     bhavas,
     kalaLords,
     strongestPlanet: stdOrder[0],

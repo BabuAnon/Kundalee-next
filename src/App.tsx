@@ -131,10 +131,10 @@ export default function App() {
     loadSavedCharts()
   );
   const [activeChartId, setActiveChartId] = useState<string | null>(
-    () => loadSavedCharts()[0]?.id ?? null
+    () => savedCharts[0]?.id ?? null
   );
   const [birth, setBirth] = useState<BirthInput>(() => {
-    const initial = loadSavedCharts()[0];
+    const initial = savedCharts[0];
     return (
       initial?.birth ?? {
         name: 'Ujjain Meridian Reference',
@@ -209,43 +209,69 @@ export default function App() {
     [chart, secondaryView]
   );
 
-  // Analytical overlays: Uchchadi Sanketa, Bhava-Madhya Bhavesha, Drishti Matrix & Ashtakavarga
+  // Analytical overlays: Uchchadi Sanketa, Bhava-Madhya Bhavesha & Drishti Matrix
   const uchchadi = useMemo(() => computeUchchadiMap(chart.planets), [chart.planets]);
   const bhavesha = useMemo(() => computeBhavaMadhyaBhavesha(chart), [chart]);
   const drishti = useMemo(
-    () => computeDrishtiMatrix(chart, bhavesha),
-    [chart, bhavesha]
+    () =>
+      workspaceTab === 'natal' || workspaceTab === 'deep'
+        ? computeDrishtiMatrix(chart, bhavesha)
+        : null,
+    [chart, bhavesha, workspaceTab]
   );
-  const ashtakavarga = useMemo(() => computeAshtakavarga(chart), [chart]);
-  const balaAnalysis = useMemo(() => computeBalaAnalysis(chart), [chart]);
+
+  // Lazy tab-scoped analytical engines (return null when their workspaceTab is inactive)
+  const ashtakavarga = useMemo(
+    () =>
+      workspaceTab === 'ashtakavarga' ||
+      workspaceTab === 'upagraha' ||
+      workspaceTab === 'gochar'
+        ? computeAshtakavarga(chart)
+        : null,
+    [chart, workspaceTab]
+  );
+  const balaAnalysis = useMemo(
+    () => (workspaceTab === 'shadbala' ? computeBalaAnalysis(chart) : null),
+    [chart, workspaceTab]
+  );
   const v07bAnalysis = useMemo(
-    () => computeV07bAnalysis(chart, ashtakavarga, uchchadi),
-    [chart, ashtakavarga, uchchadi]
+    () =>
+      workspaceTab === 'upagraha' && ashtakavarga
+        ? computeV07bAnalysis(chart, ashtakavarga, uchchadi)
+        : null,
+    [chart, ashtakavarga, uchchadi, workspaceTab]
   );
   const yogaResult = useMemo(
-    () => computeParashariYogas(chart, uchchadi),
-    [chart, uchchadi]
+    () =>
+      workspaceTab === 'yogas' ? computeParashariYogas(chart, uchchadi) : null,
+    [chart, uchchadi, workspaceTab]
   );
   const advancedAnalysis = useMemo(
-    () => computeAdvancedKundalee(chart, drishti),
-    [chart, drishti]
+    () =>
+      workspaceTab === 'deep' && drishti
+        ? computeAdvancedKundalee(chart, drishti)
+        : null,
+    [chart, drishti, workspaceTab]
   );
   const aprakashGrahas = useMemo(
     () =>
-      computeAprakashGrahas(
-        chart.planets[0].longitude,
-        chart.ascendant.signIndex,
-        chart.bhavaCusps
-      ),
-    [chart]
+      workspaceTab === 'deep'
+        ? computeAprakashGrahas(
+            chart.planets[0].longitude,
+            chart.ascendant.signIndex,
+            chart.bhavaCusps
+          )
+        : null,
+    [chart, workspaceTab]
   );
 
   // Current Vimshottari summary pointer for the Natal Chart quick-launch bar
   const natalActiveVimshottari = useMemo(() => {
+    if (workspaceTab !== 'natal') return null;
     const vim = computeVimshottariEngine(chart, multiDashaYearMode, taraShift);
     const targetJD = parseIsoDateToJDUT(eventDate, chart.input.utcOffset);
     return findActiveVimshottariAtJD(vim, targetJD);
-  }, [chart, multiDashaYearMode, taraShift, eventDate]);
+  }, [chart, multiDashaYearMode, taraShift, eventDate, workspaceTab]);
 
   const handleSelectPreset = (preset: CalculationPreset) => {
     setConfig(createPresetConfig(preset));
@@ -972,13 +998,15 @@ export default function App() {
           </section>
 
           {/* Drishti Chakra Matrix (0-60 Virupas) with Panchadha Maitri Colors */}
-          <DrishtiMatrixCard
-            chart={chart}
-            bhavesha={bhavesha}
-            drishti={drishti}
-            hoveredPlanet={hoveredPlanet}
-            onHoverPlanet={setHoveredPlanet}
-          />
+          {drishti && (
+            <DrishtiMatrixCard
+              chart={chart}
+              bhavesha={bhavesha}
+              drishti={drishti}
+              hoveredPlanet={hoveredPlanet}
+              onHoverPlanet={setHoveredPlanet}
+            />
+          )}
 
           {/* Planetary Longitudes, Uchchadi Sanketa, Bhavesha & Chara Karakas Table */}
           <PlanetaryTable
@@ -1054,7 +1082,7 @@ export default function App() {
             />
           )}
 
-          {workspaceTab === 'yogas' && (
+          {workspaceTab === 'yogas' && yogaResult && (
             <YogasDoshasPanel
               chart={chart}
               yogaResult={yogaResult}
@@ -1063,7 +1091,7 @@ export default function App() {
             />
           )}
 
-          {workspaceTab === 'shadbala' && (
+          {workspaceTab === 'shadbala' && balaAnalysis && (
             <ShadbalaPanel
               chart={chart}
               bala={balaAnalysis}
@@ -1072,7 +1100,7 @@ export default function App() {
             />
           )}
 
-          {workspaceTab === 'ashtakavarga' && (
+          {workspaceTab === 'ashtakavarga' && ashtakavarga && (
             <AshtakavargaPanel
               chart={chart}
               ashtakavarga={ashtakavarga}
@@ -1081,7 +1109,7 @@ export default function App() {
             />
           )}
 
-          {workspaceTab === 'upagraha' && (
+          {workspaceTab === 'upagraha' && v07bAnalysis && (
             <UpagrahaAvasthaArgalaPanel
               chart={chart}
               v07b={v07bAnalysis}
@@ -1090,7 +1118,7 @@ export default function App() {
             />
           )}
 
-          {workspaceTab === 'gochar' && (
+          {workspaceTab === 'gochar' && ashtakavarga && (
             <GocharSbcSudarshanaPanel
               natalChart={chart}
               ashtakavarga={ashtakavarga}
@@ -1111,7 +1139,7 @@ export default function App() {
             />
           )}
 
-          {workspaceTab === 'deep' && (
+          {workspaceTab === 'deep' && advancedAnalysis && aprakashGrahas && (
             <DeepAnalysisPanel
               chart={chart}
               advanced={advancedAnalysis}
@@ -1127,7 +1155,7 @@ export default function App() {
       <footer className="border-t border-[#18202D] mt-10">
         <div className="max-w-[1440px] mx-auto px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3 text-xs text-[#6B778B]">
           <span>
-            Kundalee Next v1.1 · Offline-First Surya Siddhanta Engine · 100% Client-Side
+            Kundalee Next v1.2 · Offline-First Surya Siddhanta Engine · 100% Client-Side
           </span>
           <span className="font-mono tabular-nums">
             Epoch: Kaliyuga (18 Feb 3102 BCE · 75°46&apos;E Lanka Meridian)

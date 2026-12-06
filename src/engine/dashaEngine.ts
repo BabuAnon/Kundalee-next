@@ -19,6 +19,8 @@ import {
   PlanetId,
   PlanetPosition,
   RASHI_NAMES,
+  SuryaSiddhantaConfig,
+  computeTrueSunMoonAtJD,
   dateToJulianDayUT,
   julianDayToDate,
   normalize360,
@@ -29,12 +31,13 @@ import { VargaId, computeVargaSign } from './vargas';
 // SHARED YEAR-LENGTH MODES & DATE UTILITIES
 // ===========================================================================
 
-export type MultiDashaYearMode = 'tithi' | 'solar' | 'savana';
+export type MultiDashaYearMode = 'tithi' | 'true_tithi' | 'solar' | 'savana';
 
-export const A74_SOLAR_YEAR_DAYS = 365.25875648;
+export const A74_SOLAR_YEAR_DAYS = 365.258756481481;
 export const A74_TITHI_FACTOR = 1.03071093794626;
 export const A74_MEAN_TITHI_YEAR_DAYS = A74_SOLAR_YEAR_DAYS / A74_TITHI_FACTOR; // ~354.37555 days
 export const SAVANA_YEAR_DAYS = 360.0;
+export const TRUE_TITHIS_PER_DAY = 1.01589579099426;
 
 export interface YearModeConfig {
   id: MultiDashaYearMode;
@@ -51,6 +54,13 @@ export const MULTI_DASHA_YEAR_MODES: Record<MultiDashaYearMode, YearModeConfig> 
     shortLabel: 'Mean Tithi',
     days: A74_MEAN_TITHI_YEAR_DAYS,
     note: 'Exact A74 factor: 365.25875648 / 1.03071093794626 (~354.376d)',
+  },
+  true_tithi: {
+    id: 'true_tithi',
+    label: 'True Tithi (Exact modTrueTithi)',
+    shortLabel: 'True Tithi',
+    days: A74_MEAN_TITHI_YEAR_DAYS,
+    note: 'Exact astronomical Surya Siddhanta True Tithi clock (360 True Tithis / Dasha year)',
   },
   solar: {
     id: 'solar',
@@ -70,6 +80,67 @@ export const MULTI_DASHA_YEAR_MODES: Record<MultiDashaYearMode, YearModeConfig> 
 
 export function getYearLengthDays(mode: MultiDashaYearMode): number {
   return MULTI_DASHA_YEAR_MODES[mode].days;
+}
+
+/**
+ * Exact astronomical True-Tithi root-finder (Vinay Jha modTrueTithi).
+ * Solves for the exact Julian Day UT when (Moon - Sun) / 12 has advanced by `deltaTithis`
+ * from `birthTithi` at `birthJDUT` (precision < 1e-8 tithis).
+ */
+export function solveTrueTithiJD(
+  birthJDUT: number,
+  birthTithi: number,
+  deltaTithis: number,
+  config: SuryaSiddhantaConfig
+): number {
+  if (Math.abs(deltaTithis) < 1e-12) return birthJDUT;
+  const target = (((birthTithi + deltaTithis) % 30) + 30) % 30;
+  let jd = birthJDUT + deltaTithis / TRUE_TITHIS_PER_DAY;
+
+  for (let i = 0; i < 80; i++) {
+    const { sunLon, moonLon } = computeTrueSunMoonAtJD(jd, config);
+    const t = normalize360(moonLon - sunLon) / 12;
+    const err = (((t - target + 15) % 30) + 30) % 30 - 15;
+    if (Math.abs(err) < 1e-8) {
+      break;
+    }
+    jd -= err / TRUE_TITHIS_PER_DAY;
+  }
+
+  return jd;
+}
+
+/** Creates a memoized cumulative-Dasha-years-from-birth -> JD converter for any year mode */
+function createDashaClock(
+  chart: ChartCalculationResult,
+  yearMode: MultiDashaYearMode
+): (deltaYearsFromBirth: number) => number {
+  const birthJDUT = chart.julianDayUT;
+  const yearLengthDays = getYearLengthDays(yearMode);
+
+  if (yearMode !== 'true_tithi') {
+    return (deltaYearsFromBirth: number) => birthJDUT + deltaYearsFromBirth * yearLengthDays;
+  }
+
+  const sunLon = chart.planets[0].longitude;
+  const moonLon = chart.planets[1].longitude;
+  const birthTithi = normalize360(moonLon - sunLon) / 12;
+  const cache = new Map<string, number>();
+
+  return (deltaYearsFromBirth: number) => {
+    if (Math.abs(deltaYearsFromBirth) < 1e-12) return birthJDUT;
+    const key = deltaYearsFromBirth.toFixed(9);
+    const hit = cache.get(key);
+    if (hit !== undefined) return hit;
+    const solved = solveTrueTithiJD(
+      birthJDUT,
+      birthTithi,
+      deltaYearsFromBirth * 360,
+      chart.config
+    );
+    cache.set(key, solved);
+    return solved;
+  };
 }
 
 /** Formats a Julian Day UT to strict Gregorian ISO YYYY-MM-DD in local chart offset */
@@ -343,45 +414,51 @@ export function computeVimshottariEngine(
   const startOrderIdx = ((nakIndex1Based - (safeShift - 1) + 27 - 1) % 9 + 9) % 9;
   const startSpec = VIMSHOTTARI_LORDS[startOrderIdx];
   const balanceYears = startSpec.years * remainingFraction;
-  const firstTheoreticalStartJD =
-    birthJDUT - startSpec.years * elapsedFraction * yearLengthDays;
+  const clock = createDashaClock(chart, yearMode);
+  const firstTheoreticalOffsetYears = -startSpec.years * elapsedFraction;
 
   const mahadashas: VimshottariMD[] = [];
-  let cursor = firstTheoreticalStartJD;
+  let mdOffsetYears = firstTheoreticalOffsetYears;
   const mdCount = elapsedFraction > 0.0005 ? 10 : 9;
 
   for (let i = 0; i < mdCount; i++) {
     const orderIdx = (startOrderIdx + i) % 9;
     const { lord, years } = VIMSHOTTARI_LORDS[orderIdx];
-    const mStartTheoretical = cursor;
-    const mEndJD = mStartTheoretical + years * yearLengthDays;
+    const mStartYears = mdOffsetYears;
+    const mEndYears = mStartYears + years;
+    const mStartTheoretical = clock(mStartYears);
+    const mEndJD = clock(mEndYears);
     const mStartEffective = i === 0 ? birthJDUT : mStartTheoretical;
 
     const antardashas: VimshottariAD[] = [];
-    let adCursor = mStartTheoretical;
+    let adOffsetYears = mStartYears;
 
     for (let j = 0; j < 9; j++) {
       const adIdx = (orderIdx + j) % 9;
       const adSpec = VIMSHOTTARI_LORDS[adIdx];
       const adYears = (years * adSpec.years) / 120;
-      const adDays = adYears * yearLengthDays;
-      const adStart = adCursor;
-      const adEnd = adCursor + adDays;
+      const adStartYears = adOffsetYears;
+      const adEndYears = adStartYears + adYears;
+      const adStart = clock(adStartYears);
+      const adEnd = clock(adEndYears);
+      const adDays = adEnd - adStart;
 
       const elapsedBeforeBirth = i === 0 && adEnd <= birthJDUT;
       const spansBirth = i === 0 && adStart < birthJDUT && adEnd > birthJDUT;
       const displayStartJD = spansBirth ? birthJDUT : adStart;
 
       const pratyantardashas: VimshottariPD[] = [];
-      let pdCursor = adStart;
+      let pdOffsetYears = adStartYears;
 
       for (let k = 0; k < 9; k++) {
         const pdIdx = (adIdx + k) % 9;
         const pdSpec = VIMSHOTTARI_LORDS[pdIdx];
         const pdYears = (adYears * pdSpec.years) / 120;
-        const pdDays = pdYears * yearLengthDays;
-        const pdStart = pdCursor;
-        const pdEnd = pdCursor + pdDays;
+        const pdStartYears = pdOffsetYears;
+        const pdEndYears = pdStartYears + pdYears;
+        const pdStart = clock(pdStartYears);
+        const pdEnd = clock(pdEndYears);
+        const pdDays = pdEnd - pdStart;
 
         const pdElapsedBeforeBirth = i === 0 && pdEnd <= birthJDUT;
         const pdSpansBirth = i === 0 && pdStart < birthJDUT && pdEnd > birthJDUT;
@@ -404,7 +481,7 @@ export function computeVimshottariEngine(
           isBirthMD: i === 0,
         });
 
-        pdCursor = pdEnd;
+        pdOffsetYears = pdEndYears;
       }
 
       antardashas.push({
@@ -420,7 +497,7 @@ export function computeVimshottariEngine(
         effectiveYears: elapsedBeforeBirth
           ? 0
           : spansBirth
-          ? (adEnd - birthJDUT) / yearLengthDays
+          ? Math.max(0, adEndYears)
           : adYears,
         durationDays: adDays,
         elapsedBeforeBirth,
@@ -428,7 +505,7 @@ export function computeVimshottariEngine(
         pratyantardashas,
       });
 
-      adCursor = adEnd;
+      adOffsetYears = adEndYears;
     }
 
     mahadashas.push({
@@ -446,7 +523,7 @@ export function computeVimshottariEngine(
       antardashas,
     });
 
-    cursor = mEndJD;
+    mdOffsetYears = mEndYears;
   }
 
   const taraMeta =
@@ -764,10 +841,10 @@ export function computeKalachakraEngine(
   const nextParamayu = nextSeq.reduce((sum, s) => sum + KCD_SIGN_YEARS[s], 0);
 
   const elapsedYearsAtBirth = padaElapsedFraction * paramayuYears;
-  const cycleStartJD = birthJDUT - elapsedYearsAtBirth * yearLengthDays;
+  const clock = createDashaClock(chart, yearMode);
 
   const mahadashas: KalachakraMD[] = [];
-  let cursor = cycleStartJD;
+  let mdOffsetYears = -elapsedYearsAtBirth;
   let globalIdx = 0;
 
   const cyclesToBuild: Array<{ cycle: number; seq: ReadonlyArray<number>; cycleParamayu: number }> = [
@@ -781,28 +858,34 @@ export function computeKalachakraEngine(
     for (let i = 0; i < cyc.seq.length; i++) {
       const signIndex = cyc.seq[i];
       const fullYears = KCD_SIGN_YEARS[signIndex];
-      const mdStartTheoretical = cursor;
-      const mdEndJD = mdStartTheoretical + fullYears * yearLengthDays;
+      const mdStartYears = mdOffsetYears;
+      const mdEndYears = mdStartYears + fullYears;
+      const mdStartTheoretical = clock(mdStartYears);
+      const mdEndJD = clock(mdEndYears);
       const elapsedBeforeBirth = mdEndJD <= birthJDUT;
       const spansBirth = mdStartTheoretical < birthJDUT && mdEndJD > birthJDUT;
       const mdStartEffective = spansBirth ? birthJDUT : mdStartTheoretical;
       const effectiveYears = elapsedBeforeBirth
         ? 0
-        : (mdEndJD - mdStartEffective) / yearLengthDays;
+        : spansBirth
+        ? Math.max(0, mdEndYears)
+        : fullYears;
 
       const gati = classifyKcdGati(prevSign, signIndex);
 
       // Proportional Antardashas cycling through the 9 signs of this sequence starting from i
       const antardashas: KalachakraAD[] = [];
-      let adCursor = mdStartTheoretical;
+      let adOffsetYears = mdStartYears;
       let prevAdSign: number | null = null;
 
       for (let j = 0; j < cyc.seq.length; j++) {
         const adSignIndex = cyc.seq[(i + j) % cyc.seq.length];
         const adYears = (fullYears * KCD_SIGN_YEARS[adSignIndex]) / cyc.cycleParamayu;
-        const adDays = adYears * yearLengthDays;
-        const adStart = adCursor;
-        const adEnd = adCursor + adDays;
+        const adStartYears = adOffsetYears;
+        const adEndYears = adStartYears + adYears;
+        const adStart = clock(adStartYears);
+        const adEnd = clock(adEndYears);
+        const adDays = adEnd - adStart;
         const adElapsedBeforeBirth = adEnd <= birthJDUT;
         const adSpansBirth = adStart < birthJDUT && adEnd > birthJDUT;
         const adDisplayStartJD = adSpansBirth ? birthJDUT : adStart;
@@ -822,7 +905,7 @@ export function computeKalachakraEngine(
           effectiveYears: adElapsedBeforeBirth
             ? 0
             : adSpansBirth
-            ? (adEnd - birthJDUT) / yearLengthDays
+            ? Math.max(0, adEndYears)
             : adYears,
           durationDays: adDays,
           elapsedBeforeBirth: adElapsedBeforeBirth,
@@ -830,7 +913,7 @@ export function computeKalachakraEngine(
         });
 
         prevAdSign = adSignIndex;
-        adCursor = adEnd;
+        adOffsetYears = adEndYears;
       }
 
       if (!elapsedBeforeBirth) {
@@ -856,7 +939,7 @@ export function computeKalachakraEngine(
       }
 
       prevSign = signIndex;
-      cursor = mdEndJD;
+      mdOffsetYears = mdEndYears;
     }
   }
 
@@ -1117,45 +1200,50 @@ export function computeAshtottariEngine(
   const remainingFraction = 1 - elapsedFractionInGroup;
   const balanceYears = startSpec.years * remainingFraction;
 
-  const firstTheoreticalStartJD =
-    birthJDUT - startSpec.years * elapsedFractionInGroup * yearLengthDays;
+  const clock = createDashaClock(chart, yearMode);
 
   const mahadashas: AshtottariMD[] = [];
-  let cursor = firstTheoreticalStartJD;
+  let mdOffsetYears = -startSpec.years * elapsedFractionInGroup;
   // Build 10 MDs (~120+ years from birth)
   const mdCount = 10;
 
   for (let i = 0; i < mdCount; i++) {
     const orderIdx = (startOrderIdx + i) % 8;
     const { lord, years } = ASHTOTTARI_LORDS[orderIdx];
-    const mStartTheoretical = cursor;
-    const mEndJD = mStartTheoretical + years * yearLengthDays;
+    const mStartYears = mdOffsetYears;
+    const mEndYears = mStartYears + years;
+    const mStartTheoretical = clock(mStartYears);
+    const mEndJD = clock(mEndYears);
     const mStartEffective = i === 0 ? birthJDUT : mStartTheoretical;
 
     const antardashas: AshtottariAD[] = [];
-    let adCursor = mStartTheoretical;
+    let adOffsetYears = mStartYears;
 
     for (let j = 0; j < 8; j++) {
       const adIdx = (orderIdx + j) % 8;
       const adSpec = ASHTOTTARI_LORDS[adIdx];
       const adYears = (years * adSpec.years) / 108;
-      const adDays = adYears * yearLengthDays;
-      const adStart = adCursor;
-      const adEnd = adCursor + adDays;
+      const adStartYears = adOffsetYears;
+      const adEndYears = adStartYears + adYears;
+      const adStart = clock(adStartYears);
+      const adEnd = clock(adEndYears);
+      const adDays = adEnd - adStart;
       const adElapsedBeforeBirth = i === 0 && adEnd <= birthJDUT;
       const adSpansBirth = i === 0 && adStart < birthJDUT && adEnd > birthJDUT;
       const adDisplayStartJD = adSpansBirth ? birthJDUT : adStart;
 
       const pratyantardashas: AshtottariPD[] = [];
-      let pdCursor = adStart;
+      let pdOffsetYears = adStartYears;
 
       for (let k = 0; k < 8; k++) {
         const pdIdx = (adIdx + k) % 8;
         const pdSpec = ASHTOTTARI_LORDS[pdIdx];
         const pdYears = (adYears * pdSpec.years) / 108;
-        const pdDays = pdYears * yearLengthDays;
-        const pdStart = pdCursor;
-        const pdEnd = pdCursor + pdDays;
+        const pdStartYears = pdOffsetYears;
+        const pdEndYears = pdStartYears + pdYears;
+        const pdStart = clock(pdStartYears);
+        const pdEnd = clock(pdEndYears);
+        const pdDays = pdEnd - pdStart;
         const pdElapsedBeforeBirth = i === 0 && pdEnd <= birthJDUT;
         const pdSpansBirth = i === 0 && pdStart < birthJDUT && pdEnd > birthJDUT;
         const pdDisplayStartJD = pdSpansBirth ? birthJDUT : pdStart;
@@ -1176,7 +1264,7 @@ export function computeAshtottariEngine(
           spansBirth: pdSpansBirth,
         });
 
-        pdCursor = pdEnd;
+        pdOffsetYears = pdEndYears;
       }
 
       antardashas.push({
@@ -1195,7 +1283,7 @@ export function computeAshtottariEngine(
         pratyantardashas,
       });
 
-      adCursor = adEnd;
+      adOffsetYears = adEndYears;
     }
 
     mahadashas.push({
@@ -1212,7 +1300,7 @@ export function computeAshtottariEngine(
       antardashas,
     });
 
-    cursor = mEndJD;
+    mdOffsetYears = mEndYears;
   }
 
   return {
@@ -1363,45 +1451,50 @@ export function computeYoginiEngine(
   const startSpec = YOGINI_ORDER[startOrderIdx];
   const balanceYears = startSpec.years * remainingFraction;
 
-  const firstTheoreticalStartJD =
-    birthJDUT - startSpec.years * elapsedFraction * yearLengthDays;
+  const clock = createDashaClock(chart, yearMode);
 
   const mahadashas: YoginiMD[] = [];
-  let cursor = firstTheoreticalStartJD;
+  let mdOffsetYears = -startSpec.years * elapsedFraction;
   // 4 cycles = 32 MDs (~144 years coverage)
   const totalMDs = 32;
 
   for (let i = 0; i < totalMDs; i++) {
     const orderIdx = (startOrderIdx + i) % 8;
     const spec = YOGINI_ORDER[orderIdx];
-    const mStartTheoretical = cursor;
-    const mEndJD = mStartTheoretical + spec.years * yearLengthDays;
+    const mStartYears = mdOffsetYears;
+    const mEndYears = mStartYears + spec.years;
+    const mStartTheoretical = clock(mStartYears);
+    const mEndJD = clock(mEndYears);
     const mStartEffective = i === 0 ? birthJDUT : mStartTheoretical;
 
     const antardashas: YoginiAD[] = [];
-    let adCursor = mStartTheoretical;
+    let adOffsetYears = mStartYears;
 
     for (let j = 0; j < 8; j++) {
       const adIdx = (orderIdx + j) % 8;
       const adSpec = YOGINI_ORDER[adIdx];
       const adYears = (spec.years * adSpec.years) / 36;
-      const adDays = adYears * yearLengthDays;
-      const adStart = adCursor;
-      const adEnd = adCursor + adDays;
+      const adStartYears = adOffsetYears;
+      const adEndYears = adStartYears + adYears;
+      const adStart = clock(adStartYears);
+      const adEnd = clock(adEndYears);
+      const adDays = adEnd - adStart;
       const adElapsedBeforeBirth = i === 0 && adEnd <= birthJDUT;
       const adSpansBirth = i === 0 && adStart < birthJDUT && adEnd > birthJDUT;
       const adDisplayStartJD = adSpansBirth ? birthJDUT : adStart;
 
       const pratyantardashas: YoginiPD[] = [];
-      let pdCursor = adStart;
+      let pdOffsetYears = adStartYears;
 
       for (let k = 0; k < 8; k++) {
         const pdIdx = (adIdx + k) % 8;
         const pdSpec = YOGINI_ORDER[pdIdx];
         const pdYears = (adYears * pdSpec.years) / 36;
-        const pdDays = pdYears * yearLengthDays;
-        const pdStart = pdCursor;
-        const pdEnd = pdCursor + pdDays;
+        const pdStartYears = pdOffsetYears;
+        const pdEndYears = pdStartYears + pdYears;
+        const pdStart = clock(pdStartYears);
+        const pdEnd = clock(pdEndYears);
+        const pdDays = pdEnd - pdStart;
         const pdElapsedBeforeBirth = i === 0 && pdEnd <= birthJDUT;
         const pdSpansBirth = i === 0 && pdStart < birthJDUT && pdEnd > birthJDUT;
         const pdDisplayStartJD = pdSpansBirth ? birthJDUT : pdStart;
@@ -1423,7 +1516,7 @@ export function computeYoginiEngine(
           spansBirth: pdSpansBirth,
         });
 
-        pdCursor = pdEnd;
+        pdOffsetYears = pdEndYears;
       }
 
       antardashas.push({
@@ -1443,7 +1536,7 @@ export function computeYoginiEngine(
         pratyantardashas,
       });
 
-      adCursor = adEnd;
+      adOffsetYears = adEndYears;
     }
 
     mahadashas.push({
@@ -1463,7 +1556,7 @@ export function computeYoginiEngine(
       antardashas,
     });
 
-    cursor = mEndJD;
+    mdOffsetYears = mEndYears;
   }
 
   return {
@@ -1501,8 +1594,10 @@ export function findActiveYoginiAtJD(
 }
 
 // ===========================================================================
-// E. JAIMINI CHARA DASHA (K.N. RAO / PARASHARI SIGN-BASED)
+// E. JAIMINI CHARA DASHA (modCharaJha [DEFAULT] + K.N. RAO SIGN-BASED)
 // ===========================================================================
+
+export type CharaDashaScheme = 'vinayjha' | 'knrao';
 
 const DIRECT_CHARA_SIGNS = new Set<number>([0, 1, 2, 6, 7, 8]); // Ari, Tau, Gem, Lib, Sco, Sag
 
@@ -1514,8 +1609,8 @@ const EXALTATION_SIGN: Record<PlanetId, number> = {
   Jupiter: 3,  // Cancer
   Venus: 11,   // Pisces
   Saturn: 6,   // Libra
-  Rahu: 1,     // Taurus (K.N. Rao)
-  Ketu: 7,     // Scorpio (K.N. Rao)
+  Rahu: 1,     // Taurus
+  Ketu: 7,     // Scorpio
 };
 
 const DEBILITATION_SIGN: Record<PlanetId, number> = {
@@ -1569,6 +1664,8 @@ export interface CharaDashaMD {
   dignityModifier: number; // -1, 0, +1
   dignityNote: string;
   years: number;
+  adStartSignName?: string;
+  adRuleNote?: string;
   startJD: number;
   endJD: number;
   startDate: string;
@@ -1577,6 +1674,7 @@ export interface CharaDashaMD {
 }
 
 export interface CharaDashaEngineResult {
+  scheme: CharaDashaScheme;
   yearMode: MultiDashaYearMode;
   yearLengthDays: number;
   birthJDUT: number;
@@ -1586,6 +1684,7 @@ export interface CharaDashaEngineResult {
   ninthSignIndex: number;
   ninthSignName: string;
   sequenceDirection: 'Direct' | 'Reverse';
+  totalCycleYears: number;
   karakas: JaiminiKarakaRow[];
   mahadashas: CharaDashaMD[];
 }
@@ -1638,8 +1737,34 @@ function computeSevenKarakas(chart: ChartCalculationResult): JaiminiKarakaRow[] 
   }));
 }
 
+/** Jaimini Rashi Drishti: does `fromSign` aspect `targetSign`? */
+function hasJaiminiRashiDrishti(fromSign: number, targetSign: number): boolean {
+  if (fromSign === targetSign) return false;
+  const modFrom = fromSign % 3; // 0=Chara, 1=Sthira, 2=Dvisvabhava
+  const modTo = targetSign % 3;
+  if (modFrom === 0) {
+    return modTo === 1 && targetSign !== (fromSign + 1) % 12;
+  }
+  if (modFrom === 1) {
+    return modTo === 0 && targetSign !== (fromSign + 11) % 12;
+  }
+  return modTo === 2;
+}
+
+/** Sign modality strength rank: Dvisvabhava (2) > Sthira (1) > Chara (0) */
+function getModalityRank(signIndex: number): number {
+  const m = signIndex % 3;
+  return m === 2 ? 3 : m === 1 ? 2 : 1;
+}
+
+function getSignOwnLords(signIndex: number): PlanetId[] {
+  if (signIndex === 7) return ['Mars', 'Ketu'];
+  if (signIndex === 10) return ['Saturn', 'Rahu'];
+  return [RASHI_LORDS_0_11[signIndex]];
+}
+
 /** Resolve stronger dual lord for Scorpio (Mars/Ketu) or Aquarius (Saturn/Rahu) per K.N. Rao */
-function resolveStrongerDualLord(
+function resolveStrongerDualLordKnRao(
   signIndex: 7 | 10,
   planetsById: Record<PlanetId, PlanetPosition>,
   planetsPerSign: Record<number, number>
@@ -1686,7 +1811,7 @@ function resolveStrongerDualLord(
   }
 
   const d1 = p1.degreeInSign;
-  const d2 = 30 - p2.degreeInSign; // Reverse motion degree for Rahu/Ketu
+  const d2 = 30 - p2.degreeInSign;
   if (Math.abs(d1 - d2) > 1e-6) {
     const winner = d1 > d2 ? p1Id : p2Id;
     return {
@@ -1703,16 +1828,238 @@ function resolveStrongerDualLord(
   };
 }
 
+/**
+ * Exact modCharaJha dual-lord resolution (Scorpio: Mars/Ketu; Aquarius: Saturn/Rahu):
+ * 1. Both co-lords in dasha sign -> 12y
+ * 2. One co-lord in dasha sign -> pick the one outside
+ * 3. Only one co-lord exalted (Mars in Cap, Saturn in Lib, Rahu in Tau) -> pick exalted
+ * 4. More same-sign companions (all 9 planets)
+ * 5. Sign modality: Dvisvabhava > Sthira > Chara
+ * 6. Higher unadjusted base duration
+ */
+function resolveStrongerDualLordVinayJha(
+  signIndex: 7 | 10,
+  planetsById: Record<PlanetId, PlanetPosition>,
+  planetsPerSign: Record<number, number>
+): { lord: PlanetId; note: string; bothInOwnSign: boolean } {
+  const p1Id: PlanetId = signIndex === 7 ? 'Mars' : 'Saturn';
+  const p2Id: PlanetId = signIndex === 7 ? 'Ketu' : 'Rahu';
+  const p1 = planetsById[p1Id];
+  const p2 = planetsById[p2Id];
+
+  const p1InSign = p1.signIndex === signIndex;
+  const p2InSign = p2.signIndex === signIndex;
+
+  if (p1InSign && p2InSign) {
+    return {
+      lord: p1Id,
+      note: `Both ${p1Id} & ${p2Id} in own sign (12y)`,
+      bothInOwnSign: true,
+    };
+  }
+  if (p1InSign && !p2InSign) {
+    return {
+      lord: p2Id,
+      note: `${p1Id} in own sign · ${p2Id} chosen outside`,
+      bothInOwnSign: false,
+    };
+  }
+  if (!p1InSign && p2InSign) {
+    return {
+      lord: p1Id,
+      note: `${p2Id} in own sign · ${p1Id} chosen outside`,
+      bothInOwnSign: false,
+    };
+  }
+
+  // 3. Only one co-lord exalted (Mars in Cap=9, Saturn in Lib=6, Rahu in Tau=1)
+  const isCoLordExalted = (id: PlanetId, s: number): boolean =>
+    (id === 'Mars' && s === 9) ||
+    (id === 'Saturn' && s === 6) ||
+    (id === 'Rahu' && s === 1);
+  const ex1 = isCoLordExalted(p1Id, p1.signIndex);
+  const ex2 = isCoLordExalted(p2Id, p2.signIndex);
+  if (ex1 !== ex2) {
+    const winner = ex1 ? p1Id : p2Id;
+    return {
+      lord: winner,
+      note: `${winner} exalted (modCharaJha Rule 3)`,
+      bothInOwnSign: false,
+    };
+  }
+
+  // 4. More same-sign companions (counting all 9 planets)
+  const comp1 = (planetsPerSign[p1.signIndex] ?? 1) - 1;
+  const comp2 = (planetsPerSign[p2.signIndex] ?? 1) - 1;
+  if (comp1 !== comp2) {
+    const winner = comp1 > comp2 ? p1Id : p2Id;
+    return {
+      lord: winner,
+      note: `${winner} has more companions (${Math.max(comp1, comp2)} vs ${Math.min(comp1, comp2)})`,
+      bothInOwnSign: false,
+    };
+  }
+
+  // 5. Sign modality: Dvisvabhava > Sthira > Chara
+  const mod1 = getModalityRank(p1.signIndex);
+  const mod2 = getModalityRank(p2.signIndex);
+  if (mod1 !== mod2) {
+    const winner = mod1 > mod2 ? p1Id : p2Id;
+    return {
+      lord: winner,
+      note: `${winner} in stronger modality (${RASHI_NAMES[winner === p1Id ? p1.signIndex : p2.signIndex].en})`,
+      bothInOwnSign: false,
+    };
+  }
+
+  // 6. Higher unadjusted base duration
+  const dir = DIRECT_CHARA_SIGNS.has(signIndex) ? 1 : -1;
+  const baseFor = (lordSign: number): number => {
+    const raw = (((dir * (lordSign - signIndex)) % 12) + 12) % 12;
+    return raw === 0 ? 12 : raw;
+  };
+  const b1 = baseFor(p1.signIndex);
+  const b2 = baseFor(p2.signIndex);
+  if (b1 !== b2) {
+    const winner = b1 > b2 ? p1Id : p2Id;
+    return {
+      lord: winner,
+      note: `${winner} yields longer base span (${Math.max(b1, b2)}y vs ${Math.min(b1, b2)}y)`,
+      bothInOwnSign: false,
+    };
+  }
+
+  return {
+    lord: p1Id,
+    note: `Classical lord ${p1Id}`,
+    bothInOwnSign: false,
+  };
+}
+
+/**
+ * Exact modCharaJha 5-step stronger-sign comparison between Parent Sign (sA) and 7th Sign (sB)
+ * for Narayana-style Antardashas.
+ */
+function pickStrongerSignNarayana(
+  sA: number,
+  sB: number,
+  planets: PlanetPosition[],
+  planetsById: Record<PlanetId, PlanetPosition>,
+  planetsPerSign: Record<number, number>
+): { winner: number; reason: string } {
+  // 1. Occupant count (all 9 planets)
+  const occA = planetsPerSign[sA] ?? 0;
+  const occB = planetsPerSign[sB] ?? 0;
+  if (occA !== occB) {
+    const winner = occA > occB ? sA : sB;
+    return {
+      winner,
+      reason: `${RASHI_NAMES[winner].en} stronger (${Math.max(occA, occB)} vs ${Math.min(occA, occB)} occupants)`,
+    };
+  }
+
+  // 2. Rashi Drishti / conjunction count from Mercury, Jupiter, and own lord(s)
+  const countBeneficAndLordSupport = (s: number): number => {
+    const supporters = new Set<PlanetId>(['Mercury', 'Jupiter', ...getSignOwnLords(s)]);
+    let score = 0;
+    for (const pid of supporters) {
+      const pSign = planetsById[pid].signIndex;
+      if (pSign === s || hasJaiminiRashiDrishti(pSign, s)) {
+        score += 1;
+      }
+    }
+    return score;
+  };
+  const supA = countBeneficAndLordSupport(sA);
+  const supB = countBeneficAndLordSupport(sB);
+  if (supA !== supB) {
+    const winner = supA > supB ? sA : sB;
+    return {
+      winner,
+      reason: `${RASHI_NAMES[winner].en} stronger (Me/Ju/Lord aspect/conjunction ${Math.max(supA, supB)} vs ${Math.min(supA, supB)})`,
+    };
+  }
+
+  // 3. Exalted occupant present
+  const hasExaltedIn = (s: number): boolean =>
+    planets.some((p) => p.signIndex === s && EXALTATION_SIGN[p.id] === s);
+  const exA = hasExaltedIn(sA);
+  const exB = hasExaltedIn(sB);
+  if (exA !== exB) {
+    const winner = exA ? sA : sB;
+    return {
+      winner,
+      reason: `${RASHI_NAMES[winner].en} stronger (exalted occupant)`,
+    };
+  }
+
+  // 4. Lord in opposite odd/even sign parity
+  const getPrimaryLord = (s: number): PlanetId => {
+    if (s === 7 || s === 10) {
+      return resolveStrongerDualLordVinayJha(s, planetsById, planetsPerSign).lord;
+    }
+    return RASHI_LORDS_0_11[s];
+  };
+  const lordA = getPrimaryLord(sA);
+  const lordB = getPrimaryLord(sB);
+  const oppA = (planetsById[lordA].signIndex % 2) !== (sA % 2);
+  const oppB = (planetsById[lordB].signIndex % 2) !== (sB % 2);
+  if (oppA !== oppB) {
+    const winner = oppA ? sA : sB;
+    return {
+      winner,
+      reason: `${RASHI_NAMES[winner].en} stronger (lord in opposite odd/even parity)`,
+    };
+  }
+
+  // 5. Lord's degree-in-sign (30 - deg for Rahu/Ketu)
+  const effDeg = (id: PlanetId): number => {
+    const d = planetsById[id].degreeInSign;
+    return id === 'Rahu' || id === 'Ketu' ? 30 - d : d;
+  };
+  const degA = effDeg(lordA);
+  const degB = effDeg(lordB);
+  const winner = degA >= degB ? sA : sB;
+  return {
+    winner,
+    reason: `${RASHI_NAMES[winner].en} stronger (lord degree ${Math.max(degA, degB).toFixed(1)}° vs ${Math.min(degA, degB).toFixed(1)}°)`,
+  };
+}
+
+/** Generate 12-sign Narayana-style AD sequence from stronger sign */
+function buildNarayanaAdOrder(strongerSign: number): number[] {
+  const dir = strongerSign % 2 === 0 ? 1 : -1; // odd sign (0-based even) = +1, even sign = -1
+  const modality = strongerSign % 3; // 0=Chara, 1=Sthira, 2=Dvisvabhava
+  const seq: number[] = [];
+  for (let k = 0; k < 12; k++) {
+    let step: number;
+    if (modality === 0) {
+      step = k;
+    } else if (modality === 1) {
+      step = 5 * k;
+    } else {
+      step = 4 * Math.floor(k / 4) + 3 * (k % 4);
+    }
+    seq.push((((strongerSign + dir * step) % 12) + 12) % 12);
+  }
+  return seq;
+}
+
 export function computeCharaDashaEngine(
   chart: ChartCalculationResult,
-  yearMode: MultiDashaYearMode = 'tithi'
+  yearMode: MultiDashaYearMode = 'tithi',
+  scheme: CharaDashaScheme = 'vinayjha'
 ): CharaDashaEngineResult {
   const yearLengthDays = getYearLengthDays(yearMode);
   const birthJDUT = chart.julianDayUT;
   const utcOffsetHours = chart.input.utcOffset;
+  const clock = createDashaClock(chart, yearMode);
 
   const lagnaSignIndex = chart.ascendant.signIndex;
-  const ninthSignIndex = (lagnaSignIndex + 8) % 12;
+  const ninthSignIndex =
+    scheme === 'vinayjha'
+      ? (chart.bhavaCusps[8]?.signIndex ?? (lagnaSignIndex + 8) % 12)
+      : (lagnaSignIndex + 8) % 12;
   const isSequenceDirect = DIRECT_CHARA_SIGNS.has(ninthSignIndex);
   const sequenceDirection: 'Direct' | 'Reverse' = isSequenceDirect ? 'Direct' : 'Reverse';
 
@@ -1726,7 +2073,7 @@ export function computeCharaDashaEngine(
 
   const karakas = computeSevenKarakas(chart);
 
-  // Build 12-sign sequence x 2 cycles (24 MDs) so coverage exceeds 120y
+  // 12-sign sequence starting from Lagna stepping +1 or -1 by 9th sign polarity
   const signOrder: number[] = [];
   for (let i = 0; i < 12; i++) {
     signOrder.push(
@@ -1734,43 +2081,77 @@ export function computeCharaDashaEngine(
     );
   }
 
-  const mahadashas: CharaDashaMD[] = [];
-  let cursor = birthJDUT;
-  let mdIdx = 0;
+  // Precompute Cycle 1 sign specs so Cycle 2 in modCharaJha uses exact (12 - Y) years (total 144y)
+  const cycle1Specs = signOrder.map((signIndex) => {
+    let activeLord: PlanetId;
+    let lordNote: string;
+    let forceOwn12 = false;
 
-  for (let cycle = 1; cycle <= 2; cycle++) {
-    for (const signIndex of signOrder) {
-      let activeLord: PlanetId;
-      let lordNote: string;
-      let forceOwn12 = false;
+    if (signIndex === 7 || signIndex === 10) {
+      const dual =
+        scheme === 'vinayjha'
+          ? resolveStrongerDualLordVinayJha(signIndex, planetsById, planetsPerSign)
+          : resolveStrongerDualLordKnRao(signIndex, planetsById, planetsPerSign);
+      activeLord = dual.lord;
+      lordNote = dual.note;
+      forceOwn12 = dual.bothInOwnSign;
+    } else {
+      activeLord = RASHI_LORDS_0_11[signIndex];
+      lordNote = `Lord: ${activeLord}`;
+    }
 
-      if (signIndex === 7 || signIndex === 10) {
-        const dual = resolveStrongerDualLord(signIndex, planetsById, planetsPerSign);
-        activeLord = dual.lord;
-        lordNote = dual.note;
-        forceOwn12 = dual.bothInOwnSign;
+    const lordPos = planetsById[activeLord];
+    const lordSignIndex = lordPos.signIndex;
+    const isSignDirect = DIRECT_CHARA_SIGNS.has(signIndex);
+    const dir = isSignDirect ? 1 : -1;
+    const countDirection: 'Direct' | 'Reverse' = isSignDirect ? 'Direct' : 'Reverse';
+
+    let baseYears: number;
+    let dignityModifier = 0;
+    let dignityNote = '';
+
+    if (forceOwn12 || lordSignIndex === signIndex) {
+      baseYears = 12;
+      dignityNote = 'Own Sign (12y)';
+    } else {
+      const raw = (((dir * (lordSignIndex - signIndex)) % 12) + 12) % 12;
+      baseYears = raw === 0 ? 12 : raw;
+
+      if (scheme === 'vinayjha') {
+        // Exact modCharaJha ±1 Dignity Rule: ONLY on Scorpio (7) & Aquarius (10)
+        if (signIndex === 7 || signIndex === 10) {
+          if (activeLord === 'Mars') {
+            if (lordSignIndex === 9) {
+              dignityModifier = 1;
+              dignityNote = '+1y Mars Exalted (Cap)';
+            } else if (lordSignIndex === 3) {
+              dignityModifier = -1;
+              dignityNote = '−1y Mars Debilitated (Can)';
+            }
+          } else if (activeLord === 'Saturn') {
+            if (lordSignIndex === 6) {
+              dignityModifier = 1;
+              dignityNote = '+1y Saturn Exalted (Lib)';
+            } else if (lordSignIndex === 0) {
+              dignityModifier = -1;
+              dignityNote = '−1y Saturn Debilitated (Ari)';
+            }
+          } else if (activeLord === 'Rahu') {
+            if (lordSignIndex === 1) {
+              dignityModifier = 1;
+              dignityNote = '+1y Rahu Exalted (Tau)';
+            } else if (lordSignIndex === 7) {
+              dignityModifier = -1;
+              dignityNote = '−1y Rahu Debilitated (Sco)';
+            }
+          } else if (activeLord === 'Ketu') {
+            if (lordSignIndex === 1) {
+              dignityModifier = -1;
+              dignityNote = '−1y Ketu Debilitated (Tau)';
+            }
+          }
+        }
       } else {
-        activeLord = RASHI_LORDS_0_11[signIndex];
-        lordNote = `Lord: ${activeLord}`;
-      }
-
-      const lordPos = planetsById[activeLord];
-      const lordSignIndex = lordPos.signIndex;
-      const isSignDirect = DIRECT_CHARA_SIGNS.has(signIndex);
-      const countDirection: 'Direct' | 'Reverse' = isSignDirect ? 'Direct' : 'Reverse';
-
-      let baseYears: number;
-      let dignityModifier = 0;
-      let dignityNote = '';
-
-      if (forceOwn12 || lordSignIndex === signIndex) {
-        baseYears = 12;
-        dignityNote = 'Own Sign (12y)';
-      } else {
-        baseYears = isSignDirect
-          ? (lordSignIndex - signIndex + 12) % 12
-          : (signIndex - lordSignIndex + 12) % 12;
-
         if (EXALTATION_SIGN[activeLord] === lordSignIndex) {
           dignityModifier = 1;
           dignityNote = '+1y Exalted';
@@ -1779,55 +2160,109 @@ export function computeCharaDashaEngine(
           dignityNote = '−1y Debilitated';
         }
       }
+    }
 
-      const finalYears = Math.min(12, Math.max(1, baseYears + dignityModifier));
-      const mdStartJD = cursor;
-      const mdEndJD = mdStartJD + finalYears * yearLengthDays;
+    const cycle1Years = Math.min(12, Math.max(1, baseYears + dignityModifier));
+    return {
+      signIndex,
+      activeLord,
+      lordSignIndex,
+      lordNote,
+      isSignDirect,
+      countDirection,
+      baseYears,
+      dignityModifier,
+      dignityNote,
+      cycle1Years,
+    };
+  });
 
-      // 12 equal Antardashas: start from next sign (direct) or previous sign (reverse), ending with MD sign
+  const mahadashas: CharaDashaMD[] = [];
+  let mdOffsetYears = 0;
+  let mdIdx = 0;
+
+  for (let cycle = 1; cycle <= 2; cycle++) {
+    for (const spec of cycle1Specs) {
+      const finalYears =
+        scheme === 'vinayjha' && cycle === 2
+          ? Math.max(0, 12 - spec.cycle1Years)
+          : spec.cycle1Years;
+
+      const mdStartYears = mdOffsetYears;
+      const mdEndYears = mdStartYears + finalYears;
+      const mdStartJD = clock(mdStartYears);
+      const mdEndJD = clock(mdEndYears);
+
       const antardashas: CharaDashaAD[] = [];
-      const adYears = finalYears / 12;
-      const adDays = adYears * yearLengthDays;
-      let adCursor = mdStartJD;
+      let adStartSignName: string | undefined;
+      let adRuleNote: string | undefined;
 
-      for (let j = 1; j <= 12; j++) {
-        const adSignIndex = isSignDirect
-          ? (signIndex + j) % 12
-          : (signIndex - j + 12) % 12;
-        const adStart = adCursor;
-        const adEnd = adCursor + adDays;
+      if (finalYears > 0) {
+        let adOrder: number[];
+        if (scheme === 'vinayjha') {
+          const seventhSign = (spec.signIndex + 6) % 12;
+          const strong = pickStrongerSignNarayana(
+            spec.signIndex,
+            seventhSign,
+            chart.planets,
+            planetsById,
+            planetsPerSign
+          );
+          adOrder = buildNarayanaAdOrder(strong.winner);
+          adStartSignName = RASHI_NAMES[strong.winner].en;
+          adRuleNote = strong.reason;
+        } else {
+          adOrder = [];
+          for (let j = 1; j <= 12; j++) {
+            adOrder.push(
+              spec.isSignDirect
+                ? (spec.signIndex + j) % 12
+                : (spec.signIndex - j + 12) % 12
+            );
+          }
+        }
 
-        antardashas.push({
-          mdSignIndex: signIndex,
-          signIndex: adSignIndex,
-          signName: RASHI_NAMES[adSignIndex].en,
-          signSanskrit: RASHI_NAMES[adSignIndex].sa,
-          startJD: adStart,
-          endJD: adEnd,
-          startDate: formatIsoDate(adStart, utcOffsetHours),
-          endDate: formatIsoDate(adEnd, utcOffsetHours),
-          durationYears: adYears,
-          durationDays: adDays,
-        });
-
-        adCursor = adEnd;
+        const adYears = finalYears / 12;
+        let adOffsetYears = mdStartYears;
+        for (const adSignIndex of adOrder) {
+          const adStart = clock(adOffsetYears);
+          const adEnd = clock(adOffsetYears + adYears);
+          antardashas.push({
+            mdSignIndex: spec.signIndex,
+            signIndex: adSignIndex,
+            signName: RASHI_NAMES[adSignIndex].en,
+            signSanskrit: RASHI_NAMES[adSignIndex].sa,
+            startJD: adStart,
+            endJD: adEnd,
+            startDate: formatIsoDate(adStart, utcOffsetHours),
+            endDate: formatIsoDate(adEnd, utcOffsetHours),
+            durationYears: adYears,
+            durationDays: adEnd - adStart,
+          });
+          adOffsetYears += adYears;
+        }
       }
 
       mahadashas.push({
         index: mdIdx,
         cycle,
-        signIndex,
-        signName: RASHI_NAMES[signIndex].en,
-        signSanskrit: RASHI_NAMES[signIndex].sa,
-        activeLord,
-        lordSignIndex,
-        lordSignName: RASHI_NAMES[lordSignIndex].en,
-        lordNote,
-        countDirection,
-        baseYears,
-        dignityModifier,
-        dignityNote,
+        signIndex: spec.signIndex,
+        signName: RASHI_NAMES[spec.signIndex].en,
+        signSanskrit: RASHI_NAMES[spec.signIndex].sa,
+        activeLord: spec.activeLord,
+        lordSignIndex: spec.lordSignIndex,
+        lordSignName: RASHI_NAMES[spec.lordSignIndex].en,
+        lordNote: spec.lordNote,
+        countDirection: spec.countDirection,
+        baseYears: cycle === 2 && scheme === 'vinayjha' ? 12 - spec.cycle1Years : spec.baseYears,
+        dignityModifier: cycle === 2 && scheme === 'vinayjha' ? 0 : spec.dignityModifier,
+        dignityNote:
+          cycle === 2 && scheme === 'vinayjha'
+            ? `Cycle 2 complement (12 − ${spec.cycle1Years}y)`
+            : spec.dignityNote,
         years: finalYears,
+        adStartSignName,
+        adRuleNote,
         startJD: mdStartJD,
         endJD: mdEndJD,
         startDate: formatIsoDate(mdStartJD, utcOffsetHours),
@@ -1836,11 +2271,12 @@ export function computeCharaDashaEngine(
       });
 
       mdIdx += 1;
-      cursor = mdEndJD;
+      mdOffsetYears = mdEndYears;
     }
   }
 
   return {
+    scheme,
     yearMode,
     yearLengthDays,
     birthJDUT,
@@ -1850,6 +2286,7 @@ export function computeCharaDashaEngine(
     ninthSignIndex,
     ninthSignName: RASHI_NAMES[ninthSignIndex].en,
     sequenceDirection,
+    totalCycleYears: mdOffsetYears,
     karakas,
     mahadashas,
   };
@@ -1860,10 +2297,11 @@ export function findActiveCharaAtJD(
   targetJDUT: number
 ): ActiveCharaPointer | null {
   for (const md of res.mahadashas) {
-    if (targetJDUT >= md.startJD && targetJDUT < md.endJD) {
+    if (md.years > 0 && targetJDUT >= md.startJD && targetJDUT < md.endJD) {
       const ad =
         md.antardashas.find((a) => targetJDUT >= a.startJD && targetJDUT < a.endJD) ??
         md.antardashas[0];
+      if (!ad) continue;
       return { mdIndex: md.index, md, ad };
     }
   }
@@ -1876,6 +2314,7 @@ export function findActiveCharaAtJD(
 
 export interface MultiDashaBundle {
   yearMode: MultiDashaYearMode;
+  charaScheme: CharaDashaScheme;
   vimshottari: VimshottariEngineResult;
   kalachakra: KalachakraEngineResult;
   ashtottari: AshtottariEngineResult;
@@ -1899,15 +2338,17 @@ export function computeMultiDashaBundle(
   chart: ChartCalculationResult,
   yearMode: MultiDashaYearMode = 'tithi',
   taraShift = 1,
-  kcdVarga: VargaId = 'D1'
+  kcdVarga: VargaId = 'D1',
+  charaScheme: CharaDashaScheme = 'vinayjha'
 ): MultiDashaBundle {
   return {
     yearMode,
+    charaScheme,
     vimshottari: computeVimshottariEngine(chart, yearMode, taraShift),
     kalachakra: computeKalachakraEngine(chart, yearMode, kcdVarga),
     ashtottari: computeAshtottariEngine(chart, yearMode),
     yogini: computeYoginiEngine(chart, yearMode),
-    chara: computeCharaDashaEngine(chart, yearMode),
+    chara: computeCharaDashaEngine(chart, yearMode, charaScheme),
   };
 }
 

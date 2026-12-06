@@ -21,8 +21,10 @@ import {
   ClassicalPlanetId,
   RASHI_LORDS,
   UchchadiInfo,
+  computeSphutaDrishtiVirupas,
   computeUchchadiMap,
   getNaisargikaScore,
+  getTatkalikaScore,
 } from './kundaleeAnalysis';
 import {
   ChartCalculationResult,
@@ -180,7 +182,12 @@ function createLagnaAtGhatisSolver(chart: ChartCalculationResult): (ghatis: numb
     }
     const tropicalAsc = 0.5 * (lo + hi);
     const ayanAtMoment = ayanSunrise + ayanDriftPerGhati * ghatisAfterSunrise;
-    return normalize360(tropicalAsc - ayanAtMoment);
+    const sunAtMoment = computeTrueSunLongitudeAtJD(
+      effectiveSunriseJD + ghatisAfterSunrise / 60.0,
+      chart.config
+    );
+    const sunMotion = normalize360(sunAtMoment - trueSunSunrise);
+    return normalize360(tropicalAsc - ayanAtMoment + sunMotion);
   };
 }
 
@@ -466,21 +473,6 @@ export const A54_GRAHA_GUNAKARAS: Record<ClassicalPlanetId, number> = {
   Saturn: 5,
 };
 
-const A54_TRINES: ReadonlyArray<[number, number, number]> = [
-  [0, 4, 8],
-  [1, 5, 9],
-  [2, 6, 10],
-  [3, 7, 11],
-];
-
-const A54_DUAL_PAIRS: ReadonlyArray<[number, number]> = [
-  [0, 7], // Mars
-  [1, 6], // Venus
-  [2, 5], // Mercury
-  [8, 11], // Jupiter
-  [9, 10], // Saturn
-];
-
 export interface PindaTriggerSet {
   houseFromPlanet: 9 | 10 | 11;
   targetSignIndex: number;
@@ -559,13 +551,11 @@ export function computeA54ShodhanaAshtakavarga(
   ashtakavarga: AshtakavargaResult
 ): A54ShodhanaResult {
   const planetSign = {} as Record<ClassicalPlanetId, number>;
-  const occupied7 = new Set<number>();
 
   for (const p of chart.planets) {
     if ((ASHTAKAVARGA_PLANETS as ReadonlyArray<string>).includes(p.id)) {
       const cid = p.id as ClassicalPlanetId;
       planetSign[cid] = p.signIndex;
-      occupied7.add(p.signIndex);
     }
   }
 
@@ -573,58 +563,9 @@ export function computeA54ShodhanaAshtakavarga(
   const ekadhipatyaSav = new Array<number>(12).fill(0);
 
   const planets: A54PlanetPindaRow[] = ASHTAKAVARGA_PLANETS.map((pid) => {
-    const raw = ashtakavarga.raw.bav[pid];
-
-    // Step 1: Trikona Shodhana (subtract minimum of each elemental trine from all 3 signs)
-    const trikona = [...raw];
-    for (const [s1, s2, s3] of A54_TRINES) {
-      const m = Math.min(trikona[s1], trikona[s2], trikona[s3]);
-      trikona[s1] -= m;
-      trikona[s2] -= m;
-      trikona[s3] -= m;
-    }
-
-    // Step 2: Exact A54 Ekadhipatya Shodhana on dual-sign pairs using 7-planet occupancy
-    const eka = [...trikona];
-    for (const [s1, s2] of A54_DUAL_PAIRS) {
-      const v1 = eka[s1];
-      const v2 = eka[s2];
-      const occ1 = occupied7.has(s1);
-      const occ2 = occupied7.has(s2);
-
-      if (occ1 && occ2) {
-        // Both occupied: no reduction
-        continue;
-      }
-
-      if (!occ1 && !occ2) {
-        // Both empty: subtract smaller from larger and zero out the smaller (both 0 if equal)
-        if (v1 === v2) {
-          eka[s1] = 0;
-          eka[s2] = 0;
-        } else if (v1 > v2) {
-          eka[s1] = v1 - v2;
-          eka[s2] = 0;
-        } else {
-          eka[s2] = v2 - v1;
-          eka[s1] = 0;
-        }
-        continue;
-      }
-
-      // One occupied, one empty
-      const occSign = occ1 ? s1 : s2;
-      const emptySign = occ1 ? s2 : s1;
-      const vOcc = eka[occSign];
-      const vEmpty = eka[emptySign];
-
-      if (vOcc < vEmpty) {
-        eka[emptySign] = vEmpty - vOcc;
-      } else {
-        // vOcc >= vEmpty -> zero out empty sign
-        eka[emptySign] = 0;
-      }
-    }
+    // Consume canonical Trikona & Ekadhipatya Shodhana BAVs directly from ashtakavarga.ts
+    const trikona = [...ashtakavarga.trikona.bav[pid]];
+    const eka = [...ashtakavarga.ekadhipatya.bav[pid]];
 
     for (let s = 0; s < 12; s++) {
       trikonaSav[s] += trikona[s];
@@ -846,6 +787,286 @@ export function computePlanetaryAvasthas(
       jagradadiNote: JAGRADADI_NOTES[jagradadi],
       deeptadi,
       deeptadiNote: DEEPTADI_NOTES[deeptadi],
+    };
+  });
+}
+
+// ---------------------------------------------------------------------------
+// C2. LAJJITADI AVASTHAS (`modAvasthaLajjitadi` — All 9 Grahas in D1)
+// ---------------------------------------------------------------------------
+
+export type LajjitadiState =
+  | 'Lajjita'
+  | 'Garvita'
+  | 'Kshudhita'
+  | 'Trishita'
+  | 'Mudita'
+  | 'Kshobhita';
+
+export interface LajjitadiEntry {
+  state: LajjitadiState;
+  label: string;
+}
+
+export interface LajjitadiRow {
+  planetId: PlanetId;
+  abbr: string;
+  signName: string;
+  bhavaHouse: number;
+  entries: LajjitadiEntry[];
+  summary: string;
+}
+
+const WATERY_SIGN_SET = new Set<number>([3, 7, 11]); // Cancer, Scorpio, Pisces
+
+export function computeLajjitadiAvasthas(
+  chart: ChartCalculationResult,
+  uchchadiMap?: Record<PlanetId, UchchadiInfo>
+): LajjitadiRow[] {
+  const uchchadi = uchchadiMap ?? computeUchchadiMap(chart.planets);
+  const benefics = getBeneficClassification(chart);
+  const signMap = {} as Record<PlanetId, number>;
+  for (const p of chart.planets) {
+    signMap[p.id] = p.signIndex;
+  }
+
+  const compoundScore = (from: PlanetId, to: PlanetId): number =>
+    from === to
+      ? 0
+      : getNaisargikaScore(from, to) +
+        getTatkalikaScore(signMap[from], signMap[to]);
+
+  return chart.planets.map((p) => {
+    const u = uchchadi[p.id];
+    const coOccupants = chart.planets.filter(
+      (other) => other.id !== p.id && other.bhavaHouse === p.bhavaHouse
+    );
+    const aspectors = chart.planets.filter(
+      (other) =>
+        other.id !== p.id &&
+        computeSphutaDrishtiVirupas(other.id, other.longitude, p.longitude) > 0
+    );
+
+    const signLord = RASHI_LORDS[p.signIndex];
+    const dispositorScore =
+      signLord === p.id ? 0 : compoundScore(p.id, signLord);
+
+    const conjunctEnemy = coOccupants.some(
+      (o) => compoundScore(p.id, o.id) < 0
+    );
+    const conjunctFriend = coOccupants.some(
+      (o) => compoundScore(p.id, o.id) > 0
+    );
+    const conjunctSaturn = coOccupants.some((o) => o.id === 'Saturn');
+    const conjunctSun = coOccupants.some((o) => o.id === 'Sun');
+
+    const aspectedByEnemy = aspectors.some(
+      (o) => compoundScore(p.id, o.id) < 0
+    );
+    const aspectedByFriend = aspectors.some(
+      (o) => compoundScore(p.id, o.id) > 0
+    );
+    const aspectedByNaturalBenefic = aspectors.some((o) =>
+      benefics.has(o.id)
+    );
+    const aspectedByNaturalMalefic = aspectors.some(
+      (o) => !benefics.has(o.id)
+    );
+    const conjunctOrAspectedByJupiter =
+      coOccupants.some((o) => o.id === 'Jupiter') ||
+      aspectors.some((o) => o.id === 'Jupiter');
+
+    const entries: LajjitadiEntry[] = [];
+
+    // 1. Lajjita: in 5th Bhava with co-occupant(s)
+    if (p.bhavaHouse === 5 && coOccupants.length > 0) {
+      entries.push({
+        state: 'Lajjita',
+        label: `Lajjita (${coOccupants.map((o) => o.id).join(', ')})`,
+      });
+    }
+
+    // 2. Garvita: Exalted / Moolatrikona (baseCode 8 or 9) or Ketu in Scorpio
+    if (
+      u.baseCode === 8 ||
+      u.baseCode === 9 ||
+      (p.id === 'Ketu' && p.signIndex === 7)
+    ) {
+      entries.push({ state: 'Garvita', label: 'Garvita' });
+    }
+
+    // 3. Kshudhita: enemy dispositor + conjunct or aspected by enemy (note Shani intensification)
+    if (
+      signLord !== p.id &&
+      dispositorScore < 0 &&
+      (conjunctEnemy || aspectedByEnemy)
+    ) {
+      entries.push({
+        state: 'Kshudhita',
+        label: conjunctSaturn
+          ? 'Kshudhita (intensified by Shani)'
+          : 'Kshudhita',
+      });
+    }
+
+    // 4. Trishita: watery sign (Cancer/Scorpio/Pisces) + aspected by enemy + no natural benefic aspect
+    if (
+      WATERY_SIGN_SET.has(p.signIndex) &&
+      aspectedByEnemy &&
+      !aspectedByNaturalBenefic
+    ) {
+      entries.push({ state: 'Trishita', label: 'Trishita' });
+    }
+
+    // 5. Mudita: friendly dispositor OR conjunct/aspected by friend OR conjunct/aspected by Jupiter
+    if (
+      (signLord !== p.id && dispositorScore > 0) ||
+      conjunctFriend ||
+      aspectedByFriend ||
+      conjunctOrAspectedByJupiter
+    ) {
+      entries.push({ state: 'Mudita', label: 'Mudita' });
+    }
+
+    // 6. Kshobhita: conjunct Sun + aspected by natural malefic + aspected by enemy
+    if (conjunctSun && aspectedByNaturalMalefic && aspectedByEnemy) {
+      entries.push({ state: 'Kshobhita', label: 'Kshobhita' });
+    }
+
+    return {
+      planetId: p.id,
+      abbr: PLANET_META[p.id].abbr,
+      signName: p.signName,
+      bhavaHouse: p.bhavaHouse,
+      entries,
+      summary:
+        entries.length > 0 ? entries.map((e) => e.label).join(' · ') : '—',
+    };
+  });
+}
+
+// ---------------------------------------------------------------------------
+// C3. SHAYANADI AVASTHAS (`modAvasthaShayana` — 12 States & 5 V/D/C Substates)
+// ---------------------------------------------------------------------------
+
+export type ShayanadiStateName =
+  | 'Shayana'
+  | 'Upavesha'
+  | 'Netrapaani'
+  | 'Prakaashana'
+  | 'Gamana'
+  | 'Aagamana'
+  | 'Sabhaanivaasa'
+  | 'Aagama'
+  | 'Bhojana'
+  | 'Nrityalipsaa'
+  | 'Kautuka'
+  | 'Nidraa';
+
+export type ShayanadiSubCode = 'V' | 'D' | 'C' | '—';
+
+export interface ShayanadiRow {
+  planetId: PlanetId;
+  abbr: string;
+  planetIndex: number; // 1..9
+  nakshatraNumber: number; // 1..27
+  d9SignNumber: number; // 1..12
+  stateIndex: number; // 1..12
+  stateName: ShayanadiStateName;
+  stateMeaning: string;
+  cheshtaSubstates: [
+    ShayanadiSubCode,
+    ShayanadiSubCode,
+    ShayanadiSubCode,
+    ShayanadiSubCode,
+    ShayanadiSubCode,
+  ];
+}
+
+const SHAYANADI_STATES: ReadonlyArray<{
+  name: ShayanadiStateName;
+  meaning: string;
+}> = [
+  { name: 'Shayana', meaning: 'Resting / Reclining' },
+  { name: 'Upavesha', meaning: 'Seated / Settled' },
+  { name: 'Netrapaani', meaning: 'Hand to Eyes / Watchful' },
+  { name: 'Prakaashana', meaning: 'Shining / Radiating' },
+  { name: 'Gamana', meaning: 'Going / Moving Out' },
+  { name: 'Aagamana', meaning: 'Returning / Arriving' },
+  { name: 'Sabhaanivaasa', meaning: 'In Assembly / Court' },
+  { name: 'Aagama', meaning: 'Acquiring / Gaining' },
+  { name: 'Bhojana', meaning: 'Dining / Experiencing' },
+  { name: 'Nrityalipsaa', meaning: 'Desire to Dance / Joyful' },
+  { name: 'Kautuka', meaning: 'Eager / Enthusiastic' },
+  { name: 'Nidraa', meaning: 'Sleeping / Dormant' },
+];
+
+const SHAYANADI_GRAHA_CONSTANT: Partial<Record<PlanetId, number>> = {
+  Sun: 5,
+  Moon: 2,
+  Mars: 2,
+  Mercury: 3,
+  Jupiter: 5,
+  Venus: 3,
+  Saturn: 3,
+  Rahu: 4,
+};
+
+const SHAYANADI_SUB_CODES: ReadonlyArray<'V' | 'D' | 'C'> = ['V', 'D', 'C'];
+
+export function computeShayanadiAvasthas(
+  chart: ChartCalculationResult
+): ShayanadiRow[] {
+  const moon = chart.planets[1];
+  const nMoon = 1 + Math.floor((normalize360(moon.longitude) * 3) / 40);
+  const wholeGhatis = Math.floor(chart.panchanga.ishtakalaTotalGhatis);
+  const lagnaSign = chart.ascendant.signIndex + 1;
+
+  return chart.planets.map((p, idx) => {
+    const planetIndex = idx + 1; // Sun=1..Ketu=9
+    const nakshatraNumber = 1 + Math.floor((normalize360(p.longitude) * 3) / 40);
+    const d9SignNumber = computeVargaSign(p.longitude, 'D9').signIndex + 1;
+
+    const rawA =
+      (nakshatraNumber * planetIndex * d9SignNumber +
+        nMoon +
+        wholeGhatis +
+        lagnaSign) %
+      12;
+    const stateIndex = rawA === 0 ? 12 : rawA;
+    const stateMeta = SHAYANADI_STATES[stateIndex - 1];
+
+    const kp = SHAYANADI_GRAHA_CONSTANT[p.id];
+    const cheshtaSubstates: [
+      ShayanadiSubCode,
+      ShayanadiSubCode,
+      ShayanadiSubCode,
+      ShayanadiSubCode,
+      ShayanadiSubCode,
+    ] =
+      kp === undefined
+        ? ['—', '—', '—', '—', '—']
+        : ([1, 2, 3, 4, 5].map((s) => {
+            const sub = (((stateIndex * stateIndex + s) % 12) + kp) % 3;
+            return SHAYANADI_SUB_CODES[sub];
+          }) as [
+            ShayanadiSubCode,
+            ShayanadiSubCode,
+            ShayanadiSubCode,
+            ShayanadiSubCode,
+            ShayanadiSubCode,
+          ]);
+
+    return {
+      planetId: p.id,
+      abbr: PLANET_META[p.id].abbr,
+      planetIndex,
+      nakshatraNumber,
+      d9SignNumber,
+      stateIndex,
+      stateName: stateMeta.name,
+      stateMeaning: stateMeta.meaning,
+      cheshtaSubstates,
     };
   });
 }
@@ -1307,6 +1528,8 @@ export interface V07bAnalysisBundle {
   upagrahas: UpagrahaSuiteResult;
   a54Shodhana: A54ShodhanaResult;
   avasthas: PlanetAvasthaRow[];
+  lajjitadi: LajjitadiRow[];
+  shayanadi: ShayanadiRow[];
   ayu: ClassicalAyuResult;
 }
 
@@ -1320,6 +1543,8 @@ export function computeV07bAnalysis(
     upagrahas: computeUpagrahaSuite(chart),
     a54Shodhana: computeA54ShodhanaAshtakavarga(chart, ashtakavarga),
     avasthas: computePlanetaryAvasthas(chart, uchchadi),
+    lajjitadi: computeLajjitadiAvasthas(chart, uchchadi),
+    shayanadi: computeShayanadiAvasthas(chart),
     ayu: computeClassicalAyu(chart, uchchadi),
   };
 }

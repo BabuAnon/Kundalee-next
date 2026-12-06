@@ -30,12 +30,16 @@ import {
 } from './suryaSiddhanta';
 import {
   ChartViewId,
+  D60StartMode,
   VARGA_DEFINITIONS,
   VargaChartData,
   VargaId,
   VargaPlanetPlacement,
+  VargaScheme,
   computeVargaSign,
 } from './vargas';
+
+export type { D60StartMode, VargaScheme } from './vargas';
 
 export const CLASSICAL_SEVEN_IDS: ReadonlyArray<ClassicalPlanetId> = [
   'Sun',
@@ -180,7 +184,11 @@ export interface DivisionalPosition {
   vargaDegInSign: number; // 0..30
   vargaLon: number; // 0..360
   partIndex: number; // 0..D-1
-  ruleUsed: 'BPHS-Shodashavarga' | 'Harmonic-Continuous' | 'OddForward-EvenReverse';
+  ruleUsed:
+    | 'BPHS-Shodashavarga'
+    | 'SitaramJha-B04'
+    | 'Harmonic-Continuous'
+    | 'OddForward-EvenReverse';
 }
 
 /**
@@ -190,15 +198,17 @@ export interface DivisionalPosition {
 export function computeDivisionalPosition(
   longitude: number,
   division: number,
-  chkVarg: boolean
+  chkVarg: boolean,
+  scheme: VargaScheme = 'bphs',
+  d60Start: D60StartMode = 'sign'
 ): DivisionalPosition {
   const D = Math.max(1, Math.min(60, Math.round(division)));
   const norm = normalize360(longitude);
   const shodashaId = SHODASHAVARGA_ID_BY_DIV[D];
 
-  // Exact BPHS rules for all 16 Shodashavargas
+  // Exact BPHS or Sitaram Jha (B04) rules for all 16 Shodashavargas
   if (shodashaId) {
-    const res = computeVargaSign(norm, shodashaId);
+    const res = computeVargaSign(norm, shodashaId, scheme, d60Start);
     const vargaDegInSign = Math.max(0, Math.min(29.999999, res.vargaDegree));
     const vargaLon = normalize360(res.signIndex * 30 + vargaDegInSign);
     return {
@@ -208,7 +218,7 @@ export function computeDivisionalPosition(
       vargaDegInSign,
       vargaLon,
       partIndex: res.partIndex,
-      ruleUsed: 'BPHS-Shodashavarga',
+      ruleUsed: scheme === 'sitaramjha' ? 'SitaramJha-B04' : 'BPHS-Shodashavarga',
     };
   }
 
@@ -469,7 +479,10 @@ export function computeVargaUchchadi(
 /**
  * Identify the classical 7-planet Atmakaraka (AK) and its D9 Navamsha sign.
  */
-export function findAtmakarakaInfo(chart: ChartCalculationResult): {
+export function findAtmakarakaInfo(
+  chart: ChartCalculationResult,
+  scheme: VargaScheme = 'bphs'
+): {
   planetId: ClassicalPlanetId;
   degreeInSign: number;
   d1SignIndex: number;
@@ -487,7 +500,7 @@ export function findAtmakarakaInfo(chart: ChartCalculationResult): {
       }
     }
   }
-  const akD9 = computeDivisionalPosition(akPlanet.longitude, 9, false);
+  const akD9 = computeDivisionalPosition(akPlanet.longitude, 9, false, scheme);
   return {
     planetId: akPlanet.id as ClassicalPlanetId,
     degreeInSign: akPlanet.degreeInSign,
@@ -504,6 +517,7 @@ function buildAnalyticsFromPositions(
     mode: 'varga' | 'karakamsha_d9' | 'karakamsha_d1';
     division: number;
     chkVarg: boolean;
+    scheme?: VargaScheme;
     viewId: ChartViewId;
     code: string;
     name: string;
@@ -521,7 +535,7 @@ function buildAnalyticsFromPositions(
     >;
   }
 ): VargaAnalysisResult {
-  const akInfo = findAtmakarakaInfo(chart);
+  const akInfo = findAtmakarakaInfo(chart, options.scheme ?? 'bphs');
   const meta = getVargaMeta(options.division);
 
   const vargaSignMap = {} as Record<PlanetId, number>;
@@ -674,18 +688,26 @@ function buildAnalyticsFromPositions(
 export function computeVargaAnalysis(
   chart: ChartCalculationResult,
   division: number,
-  chkVarg = false
+  chkVarg = false,
+  scheme: VargaScheme = 'bphs',
+  d60Start: D60StartMode = 'sign'
 ): VargaAnalysisResult {
   const D = Math.max(1, Math.min(60, Math.round(division)));
   const meta = getVargaMeta(D);
-  const ascPos = computeDivisionalPosition(chart.ascendant.longitude, D, chkVarg);
+  const ascPos = computeDivisionalPosition(
+    chart.ascendant.longitude,
+    D,
+    chkVarg,
+    scheme,
+    d60Start
+  );
 
   const bodyPositions = {} as Record<
     PlanetId,
     { vargaSign: number; vargaDegInSign: number; vargaLon: number; partIndex: number }
   >;
   for (const p of chart.planets) {
-    const pos = computeDivisionalPosition(p.longitude, D, chkVarg);
+    const pos = computeDivisionalPosition(p.longitude, D, chkVarg, scheme, d60Start);
     bodyPositions[p.id] = {
       vargaSign: pos.vargaSign,
       vargaDegInSign: pos.vargaDegInSign,
@@ -694,16 +716,25 @@ export function computeVargaAnalysis(
     };
   }
 
-  const ruleBadge = meta.isShodashavarga
-    ? 'BPHS Shodashavarga'
-    : chkVarg
+  let ruleBadge: string;
+  if (meta.isShodashavarga) {
+    const schemeLabel =
+      scheme === 'sitaramjha' ? 'Sitaram Jha (B04)' : 'Parashari (BPHS)';
+    ruleBadge =
+      D === 60
+        ? `${schemeLabel} · D60 from ${d60Start === 'aries' ? 'Aries (chkD60)' : 'Sign'}`
+        : `${schemeLabel} Shodashavarga`;
+  } else {
+    ruleBadge = chkVarg
       ? 'Odd-Forward / Even-Reverse (chkVarg)'
       : 'Continuous Harmonic (lon × D)';
+  }
 
   return buildAnalyticsFromPositions(chart, {
     mode: 'varga',
     division: D,
     chkVarg,
+    scheme,
     viewId: (meta.shodashaId ?? `D${D}`) as ChartViewId,
     code: meta.code,
     name: meta.name,
@@ -725,9 +756,10 @@ export function computeVargaAnalysis(
  */
 export function computeKarakamshaAnalysis(
   chart: ChartCalculationResult,
-  karakamshaMode: 'D9' | 'D1'
+  karakamshaMode: 'D9' | 'D1',
+  scheme: VargaScheme = 'bphs'
 ): VargaAnalysisResult {
-  const akInfo = findAtmakarakaInfo(chart);
+  const akInfo = findAtmakarakaInfo(chart, scheme);
   const division = karakamshaMode === 'D9' ? 9 : 1;
 
   const bodyPositions = {} as Record<
@@ -735,7 +767,7 @@ export function computeKarakamshaAnalysis(
     { vargaSign: number; vargaDegInSign: number; vargaLon: number; partIndex: number }
   >;
   for (const p of chart.planets) {
-    const pos = computeDivisionalPosition(p.longitude, division, false);
+    const pos = computeDivisionalPosition(p.longitude, division, false, scheme);
     bodyPositions[p.id] = {
       vargaSign: pos.vargaSign,
       vargaDegInSign: pos.vargaDegInSign,
@@ -746,11 +778,13 @@ export function computeKarakamshaAnalysis(
 
   const akPos = bodyPositions[akInfo.planetId];
   const isD9 = karakamshaMode === 'D9';
+  const schemeTag = scheme === 'sitaramjha' ? ' · Sitaram Jha (B04)' : '';
 
   return buildAnalyticsFromPositions(chart, {
     mode: isD9 ? 'karakamsha_d9' : 'karakamsha_d1',
     division,
     chkVarg: false,
+    scheme,
     viewId: isD9 ? 'KARAKAMSHA_D9' : 'KARAKAMSHA_D1',
     code: isD9 ? 'KL-D9' : 'KL-D1',
     name: isD9 ? 'D9 Karakamsha' : 'D1 Karakamsha',
@@ -760,7 +794,7 @@ export function computeKarakamshaAnalysis(
       : `Rashi chart rotated to Atmakaraka (${akInfo.planetId}) D9 sign: ${akInfo.d9SignName}`,
     title: isD9 ? 'D9 Karakamsha Kundali' : 'D1 Karakamsha (Swamsha)',
     subtitle: `House 1 = ${akInfo.d9SignName} (AK ${akInfo.planetId} Navamsha)`,
-    ruleBadge: `A45 Karakamsha · AK = ${akInfo.planetId} (${akInfo.degreeInSign.toFixed(2)}°)`,
+    ruleBadge: `A45 Karakamsha${schemeTag} · AK = ${akInfo.planetId} (${akInfo.degreeInSign.toFixed(2)}°)`,
     ascSignIndex: akInfo.d9SignIndex,
     ascVargaDeg: akPos.vargaDegInSign,
     ascVargaLon: akInfo.d9SignIndex * 30 + akPos.vargaDegInSign,

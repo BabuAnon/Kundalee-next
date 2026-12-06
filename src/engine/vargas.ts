@@ -32,6 +32,9 @@ export type VargaId =
 
 export type ChartViewId = VargaId | 'BHAVA' | `D${number}` | 'KARAKAMSHA_D9' | 'KARAKAMSHA_D1';
 
+export type VargaScheme = 'bphs' | 'sitaramjha';
+export type D60StartMode = 'sign' | 'aries';
+
 export interface VargaDefinition {
   id: VargaId;
   division: number;
@@ -94,12 +97,18 @@ export interface VargaChartData {
 }
 
 /**
- * Compute the Parashari Shodashvarga divisional sign index (0=Aries .. 11=Pisces)
- * and projected degree inside the divisional sign per Brihat Parashara Hora Shastra Ch. 6.
+ * Compute Shodashavarga divisional sign index (0=Aries .. 11=Pisces) and projected
+ * degree inside the divisional sign.
+ * Supports:
+ * - `scheme = 'bphs'` (default): Exact Brihat Parashara Hora Shastra Ch. 6 rules
+ * - `scheme = 'sitaramjha'`: Vinay Jha / Pt. Sitaram Jha `B04_ShodashVargaNew` rules
+ * - `d60Start`: `'sign'` (from planet's own sign, default) or `'aries'` (`chkD60` from Aries)
  */
 export function computeVargaSign(
   longitude: number,
-  vargaId: VargaId
+  vargaId: VargaId,
+  scheme: VargaScheme = 'bphs',
+  d60Start: D60StartMode = 'sign'
 ): { signIndex: number; vargaDegree: number; partIndex: number } {
   const norm = normalize360(longitude);
   const rashi = Math.floor(norm / 30) % 12;
@@ -107,6 +116,126 @@ export function computeVargaSign(
   const isOddSign = rashi % 2 === 0; // Aries=0 (1st, odd), Taurus=1 (2nd, even)
   const modality = rashi % 3; // 0 = Movable, 1 = Fixed, 2 = Dual
   const element = rashi % 4; // 0 = Fire, 1 = Earth, 2 = Air, 3 = Water
+
+  // Sitaram Jha (B04_ShodashVargaNew) alternate rules for D2, D7, D9, D10, D16, D20, D24, D27, D60
+  if (scheme === 'sitaramjha') {
+    const harmonicOddForwardEvenReverse = (N: number) => {
+      const scaled = (deg / 30) * N;
+      const partIndex = Math.min(N - 1, Math.floor(scaled));
+      if (isOddSign) {
+        const val = ((norm * N) / 30) % 12;
+        const signIndex = Math.floor(val) % 12;
+        const vargaDegree = (val % 1) * 30;
+        return { signIndex, vargaDegree, partIndex };
+      }
+      const fracInPart = Math.max(0, Math.min(0.999999, scaled - partIndex));
+      const endSign = ((rashi + 1) * N - 1) % 12;
+      const signIndex = ((endSign - partIndex) % 12 + 12) % 12;
+      const rawDeg = 30 - fracInPart * 30;
+      const vargaDegree = rawDeg >= 30 ? 29.999999 : Math.max(0, rawDeg);
+      return { signIndex, vargaDegree, partIndex };
+    };
+
+    switch (vargaId) {
+      case 'D2':
+        return harmonicOddForwardEvenReverse(2);
+      case 'D7':
+        return harmonicOddForwardEvenReverse(7);
+      case 'D9':
+        return harmonicOddForwardEvenReverse(9);
+      case 'D20':
+        return harmonicOddForwardEvenReverse(20);
+      case 'D27':
+        return harmonicOddForwardEvenReverse(27);
+
+      case 'D10': {
+        // Sitaram Jha D10: odd signs forward from natal sign; even signs backward from 9th sign
+        const span = 3.0;
+        const scaled = deg / span;
+        const part = Math.min(9, Math.floor(scaled));
+        if (isOddSign) {
+          return {
+            signIndex: (rashi + part) % 12,
+            vargaDegree: (deg - part * span) * 10,
+            partIndex: part,
+          };
+        }
+        const fracInPart = Math.max(0, Math.min(0.999999, scaled - part));
+        const rawDeg = 30 - fracInPart * 30;
+        return {
+          signIndex: ((rashi + 8 - part) % 12 + 12) % 12,
+          vargaDegree: rawDeg >= 30 ? 29.999999 : Math.max(0, rawDeg),
+          partIndex: part,
+        };
+      }
+
+      case 'D16': {
+        // Sitaram Jha D16: odd signs continuous harmonic; even signs reversed within block
+        // with sign-group shift (-4 Taurus/Scorpio, +4 Virgo/Pisces, 0 Cancer/Capricorn)
+        const scaled = (deg / 30) * 16;
+        const part = Math.min(15, Math.floor(scaled));
+        if (isOddSign) {
+          const val = ((norm * 16) / 30) % 12;
+          return {
+            signIndex: Math.floor(val) % 12,
+            vargaDegree: (val % 1) * 30,
+            partIndex: part,
+          };
+        }
+        const fracInPart = Math.max(0, Math.min(0.999999, scaled - part));
+        const endSign = ((rashi + 1) * 16 - 1) % 12;
+        const shift =
+          rashi === 1 || rashi === 7
+            ? -4
+            : rashi === 5 || rashi === 11
+              ? 4
+              : 0;
+        const signIndex = ((endSign - part + shift) % 12 + 12) % 12;
+        const rawDeg = 30 - fracInPart * 30;
+        return {
+          signIndex,
+          vargaDegree: rawDeg >= 30 ? 29.999999 : Math.max(0, rawDeg),
+          partIndex: part,
+        };
+      }
+
+      case 'D24': {
+        // Sitaram Jha D24: odd signs forward from Leo (4); even signs backward from Cancer (3)
+        const span = 1.25;
+        const scaled = deg / span;
+        const part = Math.min(23, Math.floor(scaled));
+        if (isOddSign) {
+          return {
+            signIndex: (4 + part) % 12,
+            vargaDegree: (deg - part * span) * 24,
+            partIndex: part,
+          };
+        }
+        const fracInPart = Math.max(0, Math.min(0.999999, scaled - part));
+        const rawDeg = 30 - fracInPart * 30;
+        return {
+          signIndex: ((3 - part) % 12 + 12) % 12,
+          vargaDegree: rawDeg >= 30 ? 29.999999 : Math.max(0, rawDeg),
+          partIndex: part,
+        };
+      }
+
+      case 'D60': {
+        // Sitaram Jha D60: odd signs (base + deg * 2) % 12; even signs (base + (30 - deg) * 2) % 12
+        const base = d60Start === 'aries' ? 0 : rashi;
+        const rawVal = isOddSign ? base + deg * 2 : base + (30 - deg) * 2;
+        const val = ((rawVal % 12) + 12) % 12;
+        const signIndex = Math.floor(val) % 12;
+        const vargaDegree = (val % 1) * 30;
+        const part = Math.min(59, Math.floor(deg / 0.5));
+        return { signIndex, vargaDegree, partIndex: part };
+      }
+
+      default:
+        // D1, D3, D4, D12, D30, D40, D45 are identical to BPHS
+        break;
+    }
+  }
 
   switch (vargaId) {
     case 'D1': {
@@ -256,10 +385,11 @@ export function computeVargaSign(
     }
 
     case 'D60': {
-      // Parashari Shashtiamsha: count 60 parts of 0.5° from same sign
+      // Parashari Shashtiamsha: count 60 parts of 0.5° from own sign or Aries (chkD60)
       const span = 0.5;
       const part = Math.min(59, Math.floor(deg / span));
-      const signIndex = (rashi + part) % 12;
+      const base = d60Start === 'aries' ? 0 : rashi;
+      const signIndex = (base + part) % 12;
       const vargaDegree = (deg - part * span) * 60;
       return { signIndex, vargaDegree, partIndex: part };
     }
@@ -321,14 +451,16 @@ export function computeBhavaChalitaChart(chart: ChartCalculationResult): VargaCh
 
 export function computeVargaChart(
   chart: ChartCalculationResult,
-  viewId: ChartViewId
+  viewId: ChartViewId,
+  scheme: VargaScheme = 'bphs',
+  d60Start: D60StartMode = 'sign'
 ): VargaChartData {
   if (viewId === 'BHAVA') {
     return computeBhavaChalitaChart(chart);
   }
 
   const varga = VARGA_DEFINITIONS.find((v) => v.id === viewId) ?? VARGA_DEFINITIONS[0];
-  const ascVarga = computeVargaSign(chart.ascendant.longitude, varga.id);
+  const ascVarga = computeVargaSign(chart.ascendant.longitude, varga.id, scheme, d60Start);
 
   const bySign: Record<number, VargaPlanetPlacement[]> = {};
   const byHouse: Record<number, VargaPlanetPlacement[]> = {};
@@ -338,7 +470,7 @@ export function computeVargaChart(
   }
 
   const planets: VargaPlanetPlacement[] = chart.planets.map((p) => {
-    const pv = computeVargaSign(p.longitude, varga.id);
+    const pv = computeVargaSign(p.longitude, varga.id, scheme, d60Start);
     const houseNumber = ((pv.signIndex - ascVarga.signIndex + 12) % 12) + 1;
     const placement: VargaPlanetPlacement = {
       id: p.id,

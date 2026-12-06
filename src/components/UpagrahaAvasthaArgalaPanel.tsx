@@ -6,6 +6,8 @@ import {
   BaladiAvastha,
   DeeptadiAvastha,
   JagradadiAvastha,
+  LajjitadiState,
+  ShayanadiSubCode,
   V07bAnalysisBundle,
   computeArgalaAnalysis,
 } from '../engine/v07bEngine';
@@ -27,7 +29,7 @@ type SubTabId = 'upagrahas' | 'avasthas' | 'argala' | 'ayu';
 
 const SUB_TABS: ReadonlyArray<{ id: SubTabId; label: string; note: string }> = [
   { id: 'upagrahas', label: 'Upagrahas & Gulika', note: 'A11_Gulik · Mandi · Pranapada' },
-  { id: 'avasthas', label: 'Planetary Avasthas', note: 'Baladi · Jagradadi · Deeptadi' },
+  { id: 'avasthas', label: 'Planetary Avasthas', note: 'Baladi · Lajjitadi · Shayanadi' },
   { id: 'argala', label: 'Argala & Virodhargala', note: '12-House Intervention Matrix' },
   { id: 'ayu', label: 'Classical Ayu', note: 'Pindayu · Nisargayu · Amsayu' },
 ];
@@ -74,6 +76,34 @@ function getDeeptadiBadgeStyle(state: DeeptadiAvastha): string {
     case 'Khala':
     case 'Kopita':
       return 'bg-rose-500/14 border-rose-500/35 text-rose-300';
+  }
+}
+
+function getLajjitadiBadgeStyle(state: LajjitadiState): string {
+  switch (state) {
+    case 'Garvita':
+      return 'bg-emerald-500/14 border-emerald-500/35 text-emerald-300';
+    case 'Mudita':
+      return 'bg-teal-500/12 border-teal-500/30 text-teal-300';
+    case 'Lajjita':
+    case 'Trishita':
+      return 'bg-amber-500/12 border-amber-500/30 text-amber-300';
+    case 'Kshudhita':
+    case 'Kshobhita':
+      return 'bg-rose-500/14 border-rose-500/35 text-rose-300';
+  }
+}
+
+function getShayanadiSubStyle(code: ShayanadiSubCode): string {
+  switch (code) {
+    case 'C':
+      return 'bg-emerald-500/14 border-emerald-500/35 text-emerald-300 font-semibold';
+    case 'D':
+      return 'bg-[#D4A853]/14 border-[#D4A853]/35 text-[#F2D184] font-medium';
+    case 'V':
+      return 'bg-[#171E2B] border-[#263144] text-[#9DA6B5]';
+    case '—':
+      return 'bg-transparent border-transparent text-[#556074]';
   }
 }
 
@@ -217,7 +247,7 @@ export const UpagrahaAvasthaArgalaPanel: React.FC<UpagrahaAvasthaArgalaPanelProp
     [chart, argalaRef]
   );
 
-  const { upagrahas, avasthas, ayu } = v07b;
+  const { upagrahas, avasthas, lajjitadi, shayanadi, ayu } = v07b;
 
   return (
     <div className="space-y-6">
@@ -385,116 +415,298 @@ export const UpagrahaAvasthaArgalaPanel: React.FC<UpagrahaAvasthaArgalaPanelProp
         </section>
       )}
 
-      {/* 2. PLANETARY AVASTHAS (A31_Avasthaadi) */}
+      {/* 2. PLANETARY AVASTHAS (A31_Avasthaadi, modAvasthaLajjitadi & modAvasthaShayana) */}
       {activeSubTab === 'avasthas' && (
-        <section className="bg-[#11161F] border border-[#222B3A] rounded-lg overflow-hidden">
-          <div className="px-5 py-4 border-b border-[#1E2634]">
-            <h2 className="font-serif text-xl font-semibold text-[#F2ECE0] tracking-wide">
-              Planetary Avasthas (A31_Avasthaadi)
-            </h2>
-            <p className="text-xs text-[#8994A7] mt-0.5">
-              Baladi (6° age bands, reversed in even signs), Jagradadi (alertness by dignity), and Deeptadi (9 mood states)
-            </p>
-          </div>
+        <div className="space-y-6">
+          <section className="bg-[#11161F] border border-[#222B3A] rounded-lg overflow-hidden">
+            <div className="px-5 py-4 border-b border-[#1E2634]">
+              <h2 className="font-serif text-xl font-semibold text-[#F2ECE0] tracking-wide">
+                Planetary Avasthas (A31_Avasthaadi)
+              </h2>
+              <p className="text-xs text-[#8994A7] mt-0.5">
+                Baladi (6° age bands, reversed in even signs), Jagradadi (alertness by dignity), and Deeptadi (9 mood states)
+              </p>
+            </div>
 
-          <div className="overflow-x-auto overscroll-x-contain">
-            <table className="w-full text-left border-collapse text-xs">
-              <thead>
-                <tr className="bg-[#0D1118] border-b border-[#1E2634] text-[11px] text-[#7F8B9E]">
-                  <th className="py-2.5 pl-4 pr-3 sticky left-0 z-10 bg-[#0D1118] border-r border-[#1A2230] min-w-[130px]">
-                    Graha
-                  </th>
-                  <th className="py-2.5 px-3 font-medium">Sign &amp; Degree</th>
-                  <th className="py-2.5 px-3 font-medium">Dignity</th>
-                  <th className="py-2.5 px-3 font-medium">Baladi (Age)</th>
-                  <th className="py-2.5 px-3 font-medium">Jagradadi (State)</th>
-                  <th className="py-2.5 pl-3 pr-4 font-medium">Deeptadi (Mood)</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#171E2B]">
-                {avasthas.map((row) => {
-                  const isHovered = hoveredPlanet === row.planetId;
-                  return (
-                    <tr
-                      key={row.planetId}
-                      onMouseEnter={() => onHoverPlanet(row.planetId)}
-                      onMouseLeave={() => onHoverPlanet(null)}
-                      className={`transition-colors ${
-                        isHovered ? 'bg-[#18202E]' : 'hover:bg-[#151C28]'
-                      }`}
-                    >
-                      <td
-                        className={`py-2.5 pl-4 pr-3 sticky left-0 z-10 border-r border-[#1A2230] transition-colors ${
-                          isHovered ? 'bg-[#18202E]' : 'bg-[#11161F]'
+            <div className="overflow-x-auto overscroll-x-contain">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="bg-[#0D1118] border-b border-[#1E2634] text-[11px] text-[#7F8B9E]">
+                    <th className="py-2.5 pl-4 pr-3 sticky left-0 z-10 bg-[#0D1118] border-r border-[#1A2230] min-w-[130px]">
+                      Graha
+                    </th>
+                    <th className="py-2.5 px-3 font-medium">Sign &amp; Degree</th>
+                    <th className="py-2.5 px-3 font-medium">Dignity</th>
+                    <th className="py-2.5 px-3 font-medium">Baladi (Age)</th>
+                    <th className="py-2.5 px-3 font-medium">Jagradadi (State)</th>
+                    <th className="py-2.5 pl-3 pr-4 font-medium">Deeptadi (Mood)</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#171E2B]">
+                  {avasthas.map((row) => {
+                    const isHovered = hoveredPlanet === row.planetId;
+                    return (
+                      <tr
+                        key={row.planetId}
+                        onMouseEnter={() => onHoverPlanet(row.planetId)}
+                        onMouseLeave={() => onHoverPlanet(null)}
+                        className={`transition-colors ${
+                          isHovered ? 'bg-[#18202E]' : 'hover:bg-[#151C28]'
                         }`}
                       >
-                        <span className="font-mono font-semibold text-[#D4A853] mr-2">
-                          {row.abbr}
-                        </span>
-                        <span className="font-medium text-[#F5EFE3]">
-                          {row.planetId}
-                        </span>
-                      </td>
-                      <td className="py-2.5 px-3 whitespace-nowrap">
-                        <span className="text-[#EAE4D7]">{row.signName}</span>{' '}
-                        <span className="font-mono tabular-nums text-[#9DA6B5]">
-                          {formatDMS(row.degreeInSign)}
-                        </span>
-                        <span className="ml-1.5 text-[10px] text-[#6F7C91]">
-                          ({row.isOddSign ? 'Odd' : 'Even'})
-                        </span>
-                      </td>
-                      <td className="py-2.5 px-3 whitespace-nowrap text-[#C8D0DC]">
-                        {row.dignityLabel}
-                        {row.isCombust && (
-                          <span className="ml-1.5 font-mono text-[10px] text-rose-300">
-                            [Asta]
+                        <td
+                          className={`py-2.5 pl-4 pr-3 sticky left-0 z-10 border-r border-[#1A2230] transition-colors ${
+                            isHovered ? 'bg-[#18202E]' : 'bg-[#11161F]'
+                          }`}
+                        >
+                          <span className="font-mono font-semibold text-[#D4A853] mr-2">
+                            {row.abbr}
                           </span>
-                        )}
-                      </td>
-                      <td className="py-2.5 px-3 whitespace-nowrap">
-                        <span
-                          className={`inline-block px-2 py-0.5 text-[11px] font-medium rounded border ${getBaladiBadgeStyle(
-                            row.baladi
-                          )}`}
+                          <span className="font-medium text-[#F5EFE3]">
+                            {row.planetId}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-3 whitespace-nowrap">
+                          <span className="text-[#EAE4D7]">{row.signName}</span>{' '}
+                          <span className="font-mono tabular-nums text-[#9DA6B5]">
+                            {formatDMS(row.degreeInSign)}
+                          </span>
+                          <span className="ml-1.5 text-[10px] text-[#6F7C91]">
+                            ({row.isOddSign ? 'Odd' : 'Even'})
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-3 whitespace-nowrap text-[#C8D0DC]">
+                          {row.dignityLabel}
+                          {row.isCombust && (
+                            <span className="ml-1.5 font-mono text-[10px] text-rose-300">
+                              [Asta]
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-3 whitespace-nowrap">
+                          <span
+                            className={`inline-block px-2 py-0.5 text-[11px] font-medium rounded border ${getBaladiBadgeStyle(
+                              row.baladi
+                            )}`}
+                          >
+                            {row.baladi}
+                          </span>
+                          <div className="text-[10px] text-[#7D889B] mt-0.5">
+                            {row.baladiStrengthNote}
+                          </div>
+                        </td>
+                        <td className="py-2.5 px-3 whitespace-nowrap">
+                          <span
+                            className={`inline-block px-2 py-0.5 text-[11px] font-medium rounded border ${getJagradadiBadgeStyle(
+                              row.jagradadi
+                            )}`}
+                          >
+                            {row.jagradadi}
+                          </span>
+                          <div className="text-[10px] text-[#7D889B] mt-0.5">
+                            {row.jagradadiNote}
+                          </div>
+                        </td>
+                        <td className="py-2.5 pl-3 pr-4 whitespace-nowrap">
+                          <span
+                            className={`inline-block px-2 py-0.5 text-[11px] font-medium rounded border ${getDeeptadiBadgeStyle(
+                              row.deeptadi
+                            )}`}
+                          >
+                            {row.deeptadi}
+                          </span>
+                          <div className="text-[10px] text-[#7D889B] mt-0.5">
+                            {row.deeptadiNote}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          {/* Lajjitadi Avasthas (modAvasthaLajjitadi) */}
+          <section className="bg-[#11161F] border border-[#222B3A] rounded-lg overflow-hidden">
+            <div className="px-5 py-4 border-b border-[#1E2634]">
+              <h2 className="font-serif text-xl font-semibold text-[#F2ECE0] tracking-wide">
+                Lajjitadi Avasthas (modAvasthaLajjitadi)
+              </h2>
+              <p className="text-xs text-[#8994A7] mt-0.5">
+                Six D1 emotional &amp; situational states (Lajjita, Garvita, Kshudhita, Trishita, Mudita, Kshobhita) via exact 60-Virupa Sphuta Drishti, Panchadha Maitri &amp; Sripati Bhava co-occupancy
+              </p>
+            </div>
+
+            <div className="overflow-x-auto overscroll-x-contain">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="bg-[#0D1118] border-b border-[#1E2634] text-[11px] text-[#7F8B9E]">
+                    <th className="py-2.5 pl-4 pr-3 sticky left-0 z-10 bg-[#0D1118] border-r border-[#1A2230] min-w-[130px]">
+                      Graha
+                    </th>
+                    <th className="py-2.5 px-3 font-medium">D1 Sign · Bhava</th>
+                    <th className="py-2.5 pl-3 pr-4 font-medium">Active Lajjitadi States</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#171E2B]">
+                  {lajjitadi.map((row) => {
+                    const isHovered = hoveredPlanet === row.planetId;
+                    return (
+                      <tr
+                        key={row.planetId}
+                        onMouseEnter={() => onHoverPlanet(row.planetId)}
+                        onMouseLeave={() => onHoverPlanet(null)}
+                        className={`transition-colors ${
+                          isHovered ? 'bg-[#18202E]' : 'hover:bg-[#151C28]'
+                        }`}
+                      >
+                        <td
+                          className={`py-2.5 pl-4 pr-3 sticky left-0 z-10 border-r border-[#1A2230] transition-colors ${
+                            isHovered ? 'bg-[#18202E]' : 'bg-[#11161F]'
+                          }`}
                         >
-                          {row.baladi}
-                        </span>
-                        <div className="text-[10px] text-[#7D889B] mt-0.5">
-                          {row.baladiStrengthNote}
-                        </div>
-                      </td>
-                      <td className="py-2.5 px-3 whitespace-nowrap">
-                        <span
-                          className={`inline-block px-2 py-0.5 text-[11px] font-medium rounded border ${getJagradadiBadgeStyle(
-                            row.jagradadi
-                          )}`}
+                          <span className="font-mono font-semibold text-[#D4A853] mr-2">
+                            {row.abbr}
+                          </span>
+                          <span className="font-medium text-[#F5EFE3]">
+                            {row.planetId}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-3 whitespace-nowrap text-[#C8D0DC]">
+                          {row.signName}{' '}
+                          <span className="font-mono text-[#D4A853] ml-1">
+                            H{row.bhavaHouse}
+                          </span>
+                        </td>
+                        <td className="py-2.5 pl-3 pr-4">
+                          {row.entries.length > 0 ? (
+                            <div className="flex flex-wrap gap-1.5">
+                              {row.entries.map((entry, idx) => (
+                                <span
+                                  key={`${entry.state}-${idx}`}
+                                  className={`inline-block px-2 py-0.5 text-[11px] font-medium rounded border ${getLajjitadiBadgeStyle(
+                                    entry.state
+                                  )}`}
+                                >
+                                  {entry.label}
+                                </span>
+                              ))}
+                            </div>
+                          ) : (
+                            <span className="font-mono text-[#556074]">—</span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          {/* Shayanadi Avasthas (modAvasthaShayana — 12 States & 5 Svaranka V/D/C Columns) */}
+          <section className="bg-[#11161F] border border-[#222B3A] rounded-lg overflow-hidden">
+            <div className="px-5 py-4 border-b border-[#1E2634] flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="font-serif text-xl font-semibold text-[#F2ECE0] tracking-wide">
+                  Shayanadi Avasthas &amp; Cheshta Substates (modAvasthaShayana)
+                </h2>
+                <p className="text-xs text-[#8994A7] mt-0.5">
+                  12 classical BPHS states from Nakshatra × Planet × D9 + Moon Nakshatra + Ishtakala Ghatis + Lagna, plus 5-column Svaranka (S = 1..5) V/D/C matrix
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-3 text-[11px] font-mono text-[#9DA6B5]">
+                <span>
+                  <strong className="text-emerald-300">C</strong> = Cheshta (Full)
+                </span>
+                <span>
+                  <strong className="text-[#F2D184]">D</strong> = Drishti (Moderate)
+                </span>
+                <span>
+                  <strong className="text-[#C8D0DC]">V</strong> = Viceshta (Minimal)
+                </span>
+              </div>
+            </div>
+
+            <div className="overflow-x-auto overscroll-x-contain">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="bg-[#0D1118] border-b border-[#1E2634] text-[11px] text-[#7F8B9E]">
+                    <th className="py-2.5 pl-4 pr-3 sticky left-0 z-10 bg-[#0D1118] border-r border-[#1A2230] min-w-[130px]">
+                      Graha
+                    </th>
+                    <th className="py-2.5 px-3 font-medium">Shayanadi State (A)</th>
+                    <th className="py-2.5 px-2.5 text-center font-mono">Nak · D9</th>
+                    <th className="py-2.5 px-2.5 text-center font-mono">S1</th>
+                    <th className="py-2.5 px-2.5 text-center font-mono">S2</th>
+                    <th className="py-2.5 px-2.5 text-center font-mono">S3</th>
+                    <th className="py-2.5 px-2.5 text-center font-mono">S4</th>
+                    <th className="py-2.5 pl-2.5 pr-4 text-center font-mono">S5</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#171E2B]">
+                  {shayanadi.map((row) => {
+                    const isHovered = hoveredPlanet === row.planetId;
+                    return (
+                      <tr
+                        key={row.planetId}
+                        onMouseEnter={() => onHoverPlanet(row.planetId)}
+                        onMouseLeave={() => onHoverPlanet(null)}
+                        className={`transition-colors ${
+                          isHovered ? 'bg-[#18202E]' : 'hover:bg-[#151C28]'
+                        }`}
+                      >
+                        <td
+                          className={`py-2.5 pl-4 pr-3 sticky left-0 z-10 border-r border-[#1A2230] transition-colors ${
+                            isHovered ? 'bg-[#18202E]' : 'bg-[#11161F]'
+                          }`}
                         >
-                          {row.jagradadi}
-                        </span>
-                        <div className="text-[10px] text-[#7D889B] mt-0.5">
-                          {row.jagradadiNote}
-                        </div>
-                      </td>
-                      <td className="py-2.5 pl-3 pr-4 whitespace-nowrap">
-                        <span
-                          className={`inline-block px-2 py-0.5 text-[11px] font-medium rounded border ${getDeeptadiBadgeStyle(
-                            row.deeptadi
-                          )}`}
-                        >
-                          {row.deeptadi}
-                        </span>
-                        <div className="text-[10px] text-[#7D889B] mt-0.5">
-                          {row.deeptadiNote}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </section>
+                          <span className="font-mono font-semibold text-[#D4A853] mr-2">
+                            {row.abbr}
+                          </span>
+                          <span className="font-medium text-[#F5EFE3]">
+                            {row.planetId}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-3 whitespace-nowrap">
+                          <span className="font-semibold text-[#F2D184]">
+                            {row.stateName}
+                          </span>
+                          <span className="font-mono text-[10.5px] text-[#7D889B] ml-1.5">
+                            (#{row.stateIndex})
+                          </span>
+                          <div className="text-[10px] text-[#8994A7] mt-0.5">
+                            {row.stateMeaning}
+                          </div>
+                        </td>
+                        <td className="py-2.5 px-2.5 text-center font-mono tabular-nums text-[#9DA6B5] whitespace-nowrap">
+                          N{row.nakshatraNumber} · D9:{row.d9SignNumber}
+                        </td>
+                        {row.cheshtaSubstates.map((code, idx) => (
+                          <td
+                            key={idx}
+                            className={`py-2.5 text-center font-mono ${
+                              idx === 4 ? 'pl-2.5 pr-4' : 'px-2.5'
+                            }`}
+                          >
+                            <span
+                              className={`inline-block w-7 py-0.5 text-[11px] rounded border ${getShayanadiSubStyle(
+                                code
+                              )}`}
+                            >
+                              {code}
+                            </span>
+                          </td>
+                        ))}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </div>
       )}
 
       {/* 3. 12-HOUSE ARGALA & VIRODHARGALA (frmArgala) */}
