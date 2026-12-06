@@ -1,5 +1,5 @@
-/* Kundalee Next v1.7 — Offline-First Cache-First Service Worker (GitHub Pages & Subpath Safe) */
-const CACHE_NAME = 'kundalee-next-v1.7';
+/* Kundalee Next v1.8 — Offline-First Cache-First Service Worker (GitHub Pages & Subpath Safe) */
+const CACHE_NAME = 'kundalee-next-v1.8';
 
 const APP_SHELL_URLS = [
   './',

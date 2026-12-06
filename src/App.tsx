@@ -1,5 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, ChevronDown, Columns2, Square } from 'lucide-react';
+import {
+  AlertTriangle,
+  BookOpen,
+  ChevronDown,
+  Columns2,
+  HelpCircle,
+  Square,
+} from 'lucide-react';
 import { AshtakavargaPanel } from './components/AshtakavargaPanel';
 import { BijaInspectorModal } from './components/BijaInspectorModal';
 import { BirthDataSidebar } from './components/BirthDataSidebar';
@@ -7,6 +14,7 @@ import { DashasEventsPanel } from './components/DashasEventsPanel';
 import { DeepAnalysisPanel } from './components/DeepAnalysisPanel';
 import { DrishtiMatrixCard } from './components/DrishtiMatrixCard';
 import { GocharSbcSudarshanaPanel } from './components/GocharSbcSudarshanaPanel';
+import { ManualTab } from './components/ManualTab';
 import { MelapakaPanel } from './components/MelapakaPanel';
 import { HeaderPWAControls } from './components/PWAControls';
 import { PlanetaryTable } from './components/PlanetaryTable';
@@ -16,6 +24,7 @@ import { UpagrahaAvasthaArgalaPanel } from './components/UpagrahaAvasthaArgalaPa
 import { VargasKarakamshaPanel } from './components/VargasKarakamshaPanel';
 import { VarshaphalaPanchangaPanel } from './components/VarshaphalaPanchangaPanel';
 import { VedicChartSvg } from './components/VedicChartSvg';
+import { TAB_TO_MANUAL_SECTION } from './data/manualContent';
 import { computeAdvancedKundalee } from './engine/advancedKundalee';
 import { computeAshtakavarga } from './engine/ashtakavarga';
 import { computeBalaAnalysis } from './engine/balaEngine';
@@ -61,7 +70,7 @@ const SECONDARY_VARGA_DEFS = VARGA_DEFINITIONS.filter(
   (v) => !PRIMARY_VARGA_IDS.includes(v.id)
 );
 
-type WorkspaceTab =
+type ChartWorkspaceTab =
   | 'natal'
   | 'vargas'
   | 'dashas'
@@ -73,8 +82,10 @@ type WorkspaceTab =
   | 'deep'
   | 'matching';
 
+type WorkspaceTab = ChartWorkspaceTab | 'manual';
+
 const WORKSPACE_TABS: ReadonlyArray<{
-  id: WorkspaceTab;
+  id: ChartWorkspaceTab;
   label: string;
   navLabel?: string;
   subtitle: string;
@@ -149,6 +160,10 @@ export default function App() {
 
   // Workspace view states (Kashi North Indian locked; Sripati Bhava Chalita primary)
   const [workspaceTab, setWorkspaceTab] = useState<WorkspaceTab>('natal');
+  const [returnChartTab, setReturnChartTab] = useState<ChartWorkspaceTab>('natal');
+  const [manualSectionId, setManualSectionId] = useState<string>(
+    'pure-vinay-jha-contract'
+  );
   const [activeView, setActiveView] = useState<ChartViewId>('BHAVA');
   const [secondaryView, setSecondaryView] = useState<ChartViewId>('BHAVA');
   const [sideBySide, setSideBySide] = useState<boolean>(true);
@@ -383,14 +398,53 @@ export default function App() {
     ? secondaryView === 'BHAVA'
     : activeView === 'BHAVA';
 
+  const handleSelectChartTab = (tabId: ChartWorkspaceTab) => {
+    setReturnChartTab(tabId);
+    setWorkspaceTab(tabId);
+  };
+
+  const openManualSection = (
+    sectionId?: string,
+    fromTab?: ChartWorkspaceTab
+  ) => {
+    if (fromTab) {
+      setReturnChartTab(fromTab);
+    } else if (workspaceTab !== 'manual') {
+      setReturnChartTab(workspaceTab);
+    }
+    if (sectionId) {
+      setManualSectionId(sectionId);
+    }
+    setWorkspaceTab('manual');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleBackToChart = () => {
+    setWorkspaceTab(returnChartTab);
+  };
+
+  const activeReturnTabMeta = WORKSPACE_TABS.find(
+    (t) => t.id === returnChartTab
+  );
+  const activeChartTabMeta =
+    workspaceTab !== 'manual'
+      ? WORKSPACE_TABS.find((t) => t.id === workspaceTab)
+      : null;
+
   return (
     <div className="min-h-screen bg-[#0B0E14] text-[#EAE4D7] flex flex-col">
       {/* Top Navigation Bar */}
       <header className="sticky top-0 z-30 bg-[#0B0E14]/95 backdrop-blur-sm border-b border-[#1D2533]">
-        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-6">
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
           {/* Zone 1: Single-line Brand Wordmark */}
           <a
             href="#charts"
+            onClick={(e) => {
+              if (workspaceTab === 'manual') {
+                e.preventDefault();
+                handleBackToChart();
+              }
+            }}
             className="font-serif text-2xl font-semibold tracking-wide text-[#F5EFE3] whitespace-nowrap shrink-0"
           >
             Kundalee Next
@@ -407,7 +461,7 @@ export default function App() {
                 <button
                   key={tab.id}
                   type="button"
-                  onClick={() => setWorkspaceTab(tab.id)}
+                  onClick={() => handleSelectChartTab(tab.id)}
                   className={`py-1 transition-colors whitespace-nowrap shrink-0 border-b-2 ${
                     active
                       ? 'text-[#F5EFE3] border-[#D4A853]'
@@ -425,22 +479,51 @@ export default function App() {
             >
               Saved
             </button>
+            <button
+              type="button"
+              onClick={() => openManualSection()}
+              className={`inline-flex items-center gap-1 py-1 transition-colors whitespace-nowrap shrink-0 border-b-2 ${
+                workspaceTab === 'manual'
+                  ? 'text-[#F2D184] border-[#D4A853]'
+                  : 'text-[#9DA6B5] border-transparent hover:text-[#F2ECE0]'
+              }`}
+            >
+              <BookOpen className="w-3.5 h-3.5" />
+              <span>Manual</span>
+            </button>
           </nav>
 
           {/* Zone 3: PWA Install / Offline Status & Primary Inspector Action */}
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
             <HeaderPWAControls />
             <button
               type="button"
-              onClick={() => setIsSavedChartsOpen(true)}
-              className="xl:hidden px-3 py-1.5 text-xs font-medium text-[#EAE4D7] bg-[#171E2B] border border-[#2C374A] rounded-md hover:border-[#D4A853]/60 transition-colors whitespace-nowrap shrink-0"
+              onClick={() =>
+                workspaceTab === 'manual'
+                  ? handleBackToChart()
+                  : openManualSection()
+              }
+              className={`xl:hidden inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-md border transition-colors whitespace-nowrap shrink-0 ${
+                workspaceTab === 'manual'
+                  ? 'bg-[#D4A853]/18 border-[#D4A853]/50 text-[#F2D184]'
+                  : 'text-[#EAE4D7] bg-[#171E2B] border-[#2C374A] hover:border-[#D4A853]/60'
+              }`}
+              title="Open Reference & Predictive Manual"
             >
-              Saved Charts
+              <BookOpen className="w-3.5 h-3.5" />
+              <span>Manual</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsSavedChartsOpen(true)}
+              className="xl:hidden px-2.5 py-1.5 text-xs font-medium text-[#EAE4D7] bg-[#171E2B] border border-[#2C374A] rounded-md hover:border-[#D4A853]/60 transition-colors whitespace-nowrap shrink-0"
+            >
+              Saved
             </button>
             <button
               type="button"
               onClick={() => setIsBijaModalOpen(true)}
-              className="px-4 py-2 text-xs font-medium text-[#0B0E14] bg-[#D4A853] rounded-md hover:bg-[#E4BB6B] transition-colors whitespace-nowrap shrink-0"
+              className="px-3.5 py-2 text-xs font-medium text-[#0B0E14] bg-[#D4A853] rounded-md hover:bg-[#E4BB6B] transition-colors whitespace-nowrap shrink-0"
             >
               Bija &amp; Constants
             </button>
@@ -448,8 +531,23 @@ export default function App() {
         </div>
       </header>
 
-      {/* Main Asymmetric Split Console */}
+      {/* Main Asymmetric Split Console (or Full-Width Offline Manual) */}
       <div className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-6 flex flex-col lg:flex-row items-start gap-6">
+        {workspaceTab === 'manual' ? (
+          <main className="w-full min-w-0">
+            <ManualTab
+              activeSectionId={manualSectionId}
+              onSelectSection={setManualSectionId}
+              returnTabLabel={
+                activeReturnTabMeta?.navLabel ??
+                activeReturnTabMeta?.label ??
+                'Chart'
+              }
+              onBackToChart={handleBackToChart}
+            />
+          </main>
+        ) : (
+          <>
         {/* Left Panel: Birth Data, Engine Status & Saved Charts */}
         <BirthDataSidebar
           birth={birth}
@@ -478,32 +576,78 @@ export default function App() {
             {WORKSPACE_TABS.map((tab) => {
               const active = workspaceTab === tab.id;
               return (
-                <button
+                <div
                   key={tab.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  onClick={() => setWorkspaceTab(tab.id)}
-                  className={`px-3 py-2 rounded-md text-left transition-colors ${
+                  className={`relative rounded-md transition-colors ${
                     active
                       ? 'bg-[#D4A853]/16 border border-[#D4A853]/45 text-[#F5EFE3]'
                       : 'border border-transparent text-[#9DA6B5] hover:bg-[#171E2B] hover:text-[#EAE4D7]'
                   }`}
                 >
-                  <div
-                    className={`text-xs font-semibold truncate ${
-                      active ? 'text-[#F2D184]' : 'text-[#EAE4D7]'
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => handleSelectChartTab(tab.id)}
+                    className="w-full px-3 py-2 pr-7 text-left rounded-md"
+                  >
+                    <div
+                      className={`text-xs font-semibold truncate ${
+                        active ? 'text-[#F2D184]' : 'text-[#EAE4D7]'
+                      }`}
+                    >
+                      {tab.label}
+                    </div>
+                    <div className="text-[10.5px] text-[#7D889B] truncate mt-0.5">
+                      {tab.subtitle}
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      openManualSection(TAB_TO_MANUAL_SECTION[tab.id], tab.id)
+                    }
+                    title={`Open Manual guide for ${tab.label}`}
+                    aria-label={`Open Manual guide for ${tab.label}`}
+                    className={`absolute top-1.5 right-1.5 p-1 rounded transition-colors ${
+                      active
+                        ? 'text-[#D4A853]/80 hover:text-[#FCE7B2] hover:bg-[#D4A853]/20'
+                        : 'text-[#616E82] hover:text-[#F2D184] hover:bg-[#222B3A]'
                     }`}
                   >
-                    {tab.label}
-                  </div>
-                  <div className="text-[10.5px] text-[#7D889B] truncate mt-0.5">
-                    {tab.subtitle}
-                  </div>
-                </button>
+                    <HelpCircle className="w-3.5 h-3.5" />
+                  </button>
+                </div>
               );
             })}
           </div>
+
+          {activeChartTabMeta && (
+            <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 rounded-lg bg-[#0D1118] border border-[#1E2634] text-xs">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="font-semibold text-[#EAE4D7] truncate">
+                  {activeChartTabMeta.label}
+                </span>
+                <span className="text-[#4A5568]">·</span>
+                <span className="text-[#7D889B] truncate hidden sm:inline">
+                  {activeChartTabMeta.subtitle}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  openManualSection(
+                    TAB_TO_MANUAL_SECTION[activeChartTabMeta.id],
+                    activeChartTabMeta.id
+                  )
+                }
+                className="inline-flex items-center gap-1.5 text-[11.5px] font-medium text-[#D4A853] hover:text-[#FCE7B2] transition-colors shrink-0"
+              >
+                <HelpCircle className="w-3.5 h-3.5" />
+                <span>Module Manual &amp; Rules</span>
+              </button>
+            </div>
+          )}
 
           {workspaceTab === 'natal' && (
             <>
@@ -1098,13 +1242,15 @@ export default function App() {
             />
           )}
         </main>
+          </>
+        )}
       </div>
 
       {/* Quiet Footer */}
       <footer className="border-t border-[#18202D] mt-10">
         <div className="max-w-[1440px] mx-auto px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3 text-xs text-[#6B778B]">
           <span>
-            Kundalee Next v1.7 · Pure Vinay Jha (Phalit.exe v9.6.3) · Offline-First Surya Siddhanta Engine
+            Kundalee Next v1.8 · Pure Vinay Jha (Phalit.exe v9.6.3) · Offline-First Surya Siddhanta Engine
           </span>
           <span className="font-mono tabular-nums">
             Epoch: Kaliyuga (18 Feb 3102 BCE · 75°40&apos;30&Prime;E Lanka Meridian)
